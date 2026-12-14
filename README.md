@@ -17,12 +17,14 @@ Tampermonkey distribution of the modified HLTV demo viewer by Kv4sMan.
    https://raw.githubusercontent.com/zz1000-god/hltv-player-agcommunity-mod/main/hltv-player-agcommunity-mod.user.js
 3. Open a demo page on `agcommunity.ru` and reload it.
 
-The userscript redirects the site's current player module URL to the modified ES module hosted on jsDelivr and loads its stylesheet. The module URL in the script currently targets the site's `agvitals-ammo-v4` player version. If the site changes that URL/version, update `originalPlayerModule` in the userscript.
+The userscript redirects the site's dynamic player module to the matching release on jsDelivr and loads its stylesheet. The current import-map key targets `/demo-viewer/hlviewer.js?v=agvitals-ammo-v4`. If the site changes this versioned URL, update `originalPlayerModule` in the userscript.
 
 ## Update the player build
 
-Build from `hlviewer-src` with `npm run build`, then replace `hlviewer.js` and `hlviewer-local.css` in this repository with the generated files and push the changes to `main`. Tampermonkey can update the userscript from its raw GitHub `@updateURL`; the player files are served by jsDelivr from this repository.
+Build from `hlviewer-src` with `npm run build`, then replace `hlviewer.js` and `hlviewer-local.css` in this repository with the generated files. Update the userscript version and its jsDelivr tag, commit the files, and push the same commit with a matching `vX.Y.Z` tag. Tampermonkey updates the userscript from its raw GitHub `@updateURL`.
 
 ## Compatibility
 
-The browser must support import maps and allow Tampermonkey to inject the import map at document start. The module is served with JavaScript MIME type and cross-origin access through jsDelivr.
+The browser must support import maps and allow Tampermonkey to inject the import map at document start. The player module is served by jsDelivr with JavaScript MIME type and cross-origin access.
+
+Admin diagnostics are hidden by default. Right-click the player and choose **Admin diagnostics** to inspect browser/GPU/frame timing and any failed asset loads.

@@ -8,8 +8,8 @@
 /* Styles are supplied by the captured site stylesheet in the local test page. */
 .hlv-fps {
   position: absolute;
-  z-index: 30;
-  top: 42px;
+  z-index: 2147483000;
+  top: 78px;
   right: 12px;
   padding: 4px 8px;
   border-radius: 4px;
@@ -23,8 +23,8 @@
 
 .hlv-admin-stats {
   position: absolute;
-  z-index: 31;
-  top: 76px;
+  z-index: 2147483001;
+  top: 116px;
   right: 12px;
   max-width: min(560px, calc(100% - 24px));
   padding: 8px 10px;
@@ -65,7 +65,37 @@
 }
 .hlv-context-menu button:hover { background: #ffffff1a; }
 
+.hlv-viewport .hlv-killfeed { top: 122px; }
+
 @media (max-width: 640px) {
-  .hlv-fps { top: 64px; right: 6px; font-size: 12px; }
-  .hlv-admin-stats { top: 92px; right: 6px; max-width: calc(100% - 12px); }
+  .hlv-fps { top: 62px; right: 6px; font-size: 12px; }
+  .hlv-admin-stats { top: 98px; right: 6px; max-width: calc(100% - 12px); }
+  .hlv-viewport .hlv-killfeed { top: 104px; }
+  .hlv-app.admin-diagnostics .hlv-viewport .hlv-killfeed { top: 250px; }
+}
+
+.hlv-app.admin-diagnostics .hlv-viewport .hlv-killfeed { top: 270px; }
+
+.hlv-app.is-fullscreen .hlv-fps {
+  position: fixed;
+  z-index: 2147483000;
+  top: max(78px, calc(env(safe-area-inset-top) + 72px));
+  right: max(12px, env(safe-area-inset-right));
+}
+.hlv-app.is-fullscreen .hlv-admin-stats {
+  position: fixed;
+  z-index: 2147483001;
+  top: max(116px, calc(env(safe-area-inset-top) + 110px));
+  right: max(12px, env(safe-area-inset-right));
+}
+
+@media (max-width: 640px) {
+  .hlv-app.is-fullscreen .hlv-fps {
+    top: max(62px, calc(env(safe-area-inset-top) + 58px));
+    right: max(6px, env(safe-area-inset-right));
+  }
+  .hlv-app.is-fullscreen .hlv-admin-stats {
+    top: max(98px, calc(env(safe-area-inset-top) + 94px));
+    right: max(6px, env(safe-area-inset-right));
+  }
 }
