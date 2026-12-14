@@ -10942,6 +10942,15 @@ class Game {
     this.animationFrame = 0;
     this.destroyed = false;
     this.loaderCleanups = [];
+    this.renderDynamicEntities = [];
+    this.renderWorldEntities = [];
+    this.renderOrdinaryEntities = [];
+    this.renderOpponentEntities = [];
+    this.sampleLightingForStudio = (position2) => this.worldScene.sampleLighting(position2);
+    this.canvasResizeObserver = null;
+    this.observedCanvasParent = null;
+    this.canvasCssWidth = 0;
+    this.canvasCssHeight = 0;
     this.onLoadAll = (loader) => {
       if (loader.replay?.data && loader.map?.data) {
         this.changeReplay(loader.replay.data);
@@ -11297,8 +11306,24 @@ class Game {
     const canvas = this.canvas;
     const parent = canvas.parentElement;
     if (parent) {
-      const cssWidth = Math.max(1, parent.clientWidth);
-      const cssHeight = Math.max(1, parent.clientHeight);
+      if (parent !== this.observedCanvasParent) {
+        this.canvasResizeObserver?.disconnect();
+        this.observedCanvasParent = parent;
+        const bounds = parent.getBoundingClientRect();
+        this.canvasCssWidth = Math.max(1, Math.round(bounds.width));
+        this.canvasCssHeight = Math.max(1, Math.round(bounds.height));
+        if (typeof ResizeObserver !== "undefined") {
+          this.canvasResizeObserver = new ResizeObserver((entries) => {
+            const size = entries[entries.length - 1]?.contentRect;
+            if (!size) return;
+            this.canvasCssWidth = Math.max(1, Math.round(size.width));
+            this.canvasCssHeight = Math.max(1, Math.round(size.height));
+          });
+          this.canvasResizeObserver.observe(parent);
+        }
+      }
+      const cssWidth = this.canvasCssWidth || Math.max(1, parent.clientWidth);
+      const cssHeight = this.canvasCssHeight || Math.max(1, parent.clientHeight);
       const pixelRatio = Math.min(window.devicePixelRatio || 1, 1.25) * Math.max(0.5, Math.min(this.renderScale, 1));
       const renderWidth = this.renderSize?.width ?? Math.round(cssWidth * pixelRatio);
       const renderHeight = this.renderSize?.height ?? Math.round(cssHeight * pixelRatio);
@@ -11335,37 +11360,51 @@ class Game {
       stageStarted = performance.now();
       this.skyScene.draw(this.camera);
       skyMs = performance.now() - stageStarted;
-      const dynamicEntities = [...this.replayEntities, ...this.tempEntities];
+      const dynamicEntities = this.renderDynamicEntities;
+      dynamicEntities.length = 0;
+      for (const entity of this.replayEntities) dynamicEntities.push(entity);
+      for (const entity of this.tempEntities) dynamicEntities.push(entity);
       const mapEntities = this.player.replay ? this.replayMapEntities : this.entities;
+      const worldEntities = this.renderWorldEntities;
+      worldEntities.length = 0;
+      for (const entity of mapEntities) worldEntities.push(entity);
+      for (const entity of dynamicEntities) worldEntities.push(entity);
       this.renderPhase = "world";
       stageStarted = performance.now();
-      this.worldScene.draw(this.camera, [...mapEntities, ...dynamicEntities], this.lighting.values);
+      this.worldScene.draw(this.camera, worldEntities, this.lighting.values);
       worldMs = performance.now() - stageStarted;
       const wallhack = this.showReplayOpponents && this.mode === 1;
       const observed = wallhack ? this.player.getViewEntity() : 0;
       const { scores, players } = this.player.state;
       const observedTeam = scores[observed]?.team;
-      const opponents = [];
-      const ordinary = observed ? dynamicEntities.filter((entity) => {
-        const team = scores[entity.index]?.team;
-        if (!entity.player || entity.static || entity.index === observed || players[entity.index]?.spectator || entity.solid === 0 || (Number(entity.effects) & 128) !== 0 || this.config.teamPlay && (!team || !observedTeam || team === observedTeam)) return true;
-        opponents.push(entity);
-        return false;
-      }) : dynamicEntities;
-      const sampleLighting = (position2) => this.worldScene.sampleLighting(position2);
+      const opponents = this.renderOpponentEntities;
+      opponents.length = 0;
+      let ordinary = dynamicEntities;
+      if (observed) {
+        ordinary = this.renderOrdinaryEntities;
+        ordinary.length = 0;
+        for (const entity of dynamicEntities) {
+          const team = scores[entity.index]?.team;
+          if (!entity.player || entity.static || entity.index === observed || players[entity.index]?.spectator || entity.solid === 0 || (Number(entity.effects) & 128) !== 0 || this.config.teamPlay && (!team || !observedTeam || team === observedTeam)) {
+            ordinary.push(entity);
+          } else {
+            opponents.push(entity);
+          }
+        }
+      }
       this.renderPhase = "studio";
       stageStarted = performance.now();
       this.studioScene.draw(
         this.camera,
         ordinary,
         this.lighting.values,
-        sampleLighting
+        this.sampleLightingForStudio
       );
       if (opponents.length) {
         const gl = this.context.gl;
         gl.depthMask(true);
         gl.clear(gl.DEPTH_BUFFER_BIT);
-        this.studioScene.draw(this.camera, opponents, this.lighting.values, sampleLighting);
+        this.studioScene.draw(this.camera, opponents, this.lighting.values, this.sampleLightingForStudio);
       }
       this.studioScene.drawViewModel(
         this.camera,
@@ -11392,6 +11431,9 @@ class Game {
     if (this.destroyed) return;
     this.destroyed = true;
     if (this.animationFrame) cancelAnimationFrame(this.animationFrame);
+    this.canvasResizeObserver?.disconnect();
+    this.canvasResizeObserver = null;
+    this.observedCanvasParent = null;
     this.player.stop();
     this.soundSystem.stopAll();
     this.loaderCleanups.forEach((cleanup) => cleanup());
