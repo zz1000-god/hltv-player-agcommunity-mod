@@ -37,6 +37,19 @@
   pointer-events: none;
 }
 
+.hlv-fps-graph {
+  display: block;
+  width: 100%;
+  height: 64px;
+  margin: 5px 0;
+  overflow: visible;
+  background: #ffffff0a;
+  border: 1px solid #ffffff20;
+  border-radius: 3px;
+}
+.hlv-fps-target { stroke: #ffc85799; stroke-width: 1; stroke-dasharray: 4 4; }
+.hlv-fps-line { fill: none; stroke: #54e28a; stroke-width: 2; vector-effect: non-scaling-stroke; }
+
 .hlv-context-menu {
   position: fixed;
   z-index: 1000;

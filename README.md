@@ -7,7 +7,7 @@ Tampermonkey distribution of the modified HLTV demo viewer by Kv4sMan.
 - GoldSrc-style player animation interpolation fixes
 - Lock Chase Cam and Free Chase Cam
 - FOV setting with a default of 110
-- FPS display in fullscreen and an optional Admin diagnostics panel
+- FPS display in fullscreen and an optional Admin diagnostics panel with a live 12-second FPS graph and refreshable renderer/cache metrics
 - Rendering optimizations: bounded caches, spatially indexed light sampling, reduced per-frame DOM reads and allocations
 
 ## Install

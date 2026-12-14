@@ -30217,7 +30217,7 @@ function MatchAnalysis(props) {
   })();
 }
 delegateEvents(["click"]);
-var _tmpl$ = /* @__PURE__ */ template(`<label class=hlv-open-demo><span>Открыть DEM</span><input type=file accept=.dem,application/octet-stream>`), _tmpl$2 = /* @__PURE__ */ template(`<label class=hlv-spectator-picker><span>Наблюдать за</span><select>`), _tmpl$3 = /* @__PURE__ */ template(`<div class=hlv-admin-stats aria-label="Technical diagnostics">`), _tmpl$4 = /* @__PURE__ */ template(`<span class=hlv-zoom-crosshair aria-hidden=true>`), _tmpl$5 = /* @__PURE__ */ template(`<button type=button aria-label="Увеличить миникарту / Expand minimap">`), _tmpl$6 = /* @__PURE__ */ template(`<div class=hlv-minimap><div class=hlv-minimap-toolbar><button type=button>MAP `), _tmpl$7 = /* @__PURE__ */ template(`<div class=hlv-hud-health><svg aria-label=HP viewBox="0 0 24 24"><path fill=currentColor d="M9 2h6v7h7v6h-7v7H9v-7H2V9h7z"></path></svg><span>`), _tmpl$8 = /* @__PURE__ */ template(`<div class=hlv-hud-armor><svg aria-label=Armor viewBox="0 0 24 24"><path fill=currentColor d="M12 1 3 5v6c0 6 4 10 9 12 5-2 9-6 9-12V5z"></path></svg><span>`), _tmpl$9 = /* @__PURE__ */ template(`<img alt>`), _tmpl$0 = /* @__PURE__ */ template(`<span>`), _tmpl$1 = /* @__PURE__ */ template(`<i>|`), _tmpl$10 = /* @__PURE__ */ template(`<span class=hlv-hud-secondary-ammo><img alt><span>`), _tmpl$11 = /* @__PURE__ */ template(`<div class=hlv-hud-ammo>`), _tmpl$12 = /* @__PURE__ */ template(`<div class=hlv-game-hud aria-label="Game HUD"><div class=hlv-chat aria-label=Chat></div><div class=hlv-vital-row>`), _tmpl$13 = /* @__PURE__ */ template(`<div class=hlv-killfeed aria-label="Kill feed">`), _tmpl$14 = /* @__PURE__ */ template(`<div class=hlv-match-state aria-label="Match state"><div class=hlv-match-timer>:</div><div class=hlv-match-score> : `), _tmpl$15 = /* @__PURE__ */ template(`<div class=hlv-app><div class=hlv-viewport><div class=hlv-title></div><div class=hlv-fps aria-label="Frames per second">FPS </div><button type=button class=hlv-screen>`), _tmpl$16 = /* @__PURE__ */ template(`<option>`), _tmpl$17 = /* @__PURE__ */ template(`<div>Browser: `), _tmpl$18 = /* @__PURE__ */ template(`<div>GPU: `), _tmpl$19 = /* @__PURE__ */ template(`<div>Canvas: <!> × <!> · DPR `), _tmpl$20 = /* @__PURE__ */ template(`<div>FPS <!> · frame <!> ms · update <!> ms`), _tmpl$21 = /* @__PURE__ */ template(`<div>Clear <!> · sky <!> · world <!> · studio <!> ms`), _tmpl$22 = /* @__PURE__ */ template(`<div>Map: <!> · scale `), _tmpl$23 = /* @__PURE__ */ template(`<div>World caches: lighting <!>/4096 (<!> evictions) · glow <!>/4096 (<!> evictions)`), _tmpl$24 = /* @__PURE__ */ template(`<div>Light grid: <!> cells · <!> indexed triangles · <!> large triangles`), _tmpl$25 = /* @__PURE__ */ template(`<div>Asset load errors: `), _tmpl$26 = /* @__PURE__ */ template(`<div class=hlv-context-menu><div class=hlv-context-title>About this player</div><div class=hlv-context-note>Fixes and improvements by Kv4sMan</div><button type=button>`), _tmpl$27 = /* @__PURE__ */ template(`<div class=hlv-crosshair aria-hidden=true>`), _tmpl$28 = /* @__PURE__ */ template(`<div class=hlv-chat-line>`), _tmpl$29 = /* @__PURE__ */ template(`<div class=hlv-killfeed-entry><span class=hlv-killfeed-killer></span><span class=hlv-killfeed-weapon></span><span class=hlv-killfeed-victim>`);
+var _tmpl$ = /* @__PURE__ */ template(`<label class=hlv-open-demo><span>Открыть DEM</span><input type=file accept=.dem,application/octet-stream>`), _tmpl$2 = /* @__PURE__ */ template(`<label class=hlv-spectator-picker><span>Наблюдать за</span><select>`), _tmpl$3 = /* @__PURE__ */ template(`<div class=hlv-admin-stats aria-label="Technical diagnostics"><div>Browser: </div><div>GPU: </div><div>Canvas: <!> · tab </div><div>FPS <!> avg · <!> 12s low · <!> min · missed &gt;33ms: </div><svg class=hlv-fps-graph viewBox="0 0 320 72"role=img aria-label="FPS history over the last 12 seconds"preserveAspectRatio=none><line class=hlv-fps-target x1=0 y1=16 x2=320 y2=16></line><polyline class=hlv-fps-line></polyline></svg><div>Frame <!> ms · update <!> ms · clear <!> · sky <!> · world <!> · studio <!> ms</div><div>Map: <!> · scale </div><div>World caches: </div><div>Light grid: </div><div>Asset load errors: `), _tmpl$4 = /* @__PURE__ */ template(`<span class=hlv-zoom-crosshair aria-hidden=true>`), _tmpl$5 = /* @__PURE__ */ template(`<button type=button aria-label="Увеличить миникарту / Expand minimap">`), _tmpl$6 = /* @__PURE__ */ template(`<div class=hlv-minimap><div class=hlv-minimap-toolbar><button type=button>MAP `), _tmpl$7 = /* @__PURE__ */ template(`<div class=hlv-hud-health><svg aria-label=HP viewBox="0 0 24 24"><path fill=currentColor d="M9 2h6v7h7v6h-7v7H9v-7H2V9h7z"></path></svg><span>`), _tmpl$8 = /* @__PURE__ */ template(`<div class=hlv-hud-armor><svg aria-label=Armor viewBox="0 0 24 24"><path fill=currentColor d="M12 1 3 5v6c0 6 4 10 9 12 5-2 9-6 9-12V5z"></path></svg><span>`), _tmpl$9 = /* @__PURE__ */ template(`<img alt>`), _tmpl$0 = /* @__PURE__ */ template(`<span>`), _tmpl$1 = /* @__PURE__ */ template(`<i>|`), _tmpl$10 = /* @__PURE__ */ template(`<span class=hlv-hud-secondary-ammo><img alt><span>`), _tmpl$11 = /* @__PURE__ */ template(`<div class=hlv-hud-ammo>`), _tmpl$12 = /* @__PURE__ */ template(`<div class=hlv-game-hud aria-label="Game HUD"><div class=hlv-chat aria-label=Chat></div><div class=hlv-vital-row>`), _tmpl$13 = /* @__PURE__ */ template(`<div class=hlv-killfeed aria-label="Kill feed">`), _tmpl$14 = /* @__PURE__ */ template(`<div class=hlv-match-state aria-label="Match state"><div class=hlv-match-timer>:</div><div class=hlv-match-score> : `), _tmpl$15 = /* @__PURE__ */ template(`<div class=hlv-app><div class=hlv-viewport><div class=hlv-title></div><div class=hlv-fps aria-label="Frames per second">FPS </div><button type=button class=hlv-screen>`), _tmpl$16 = /* @__PURE__ */ template(`<option>`), _tmpl$17 = /* @__PURE__ */ template(`<div class=hlv-context-menu><div class=hlv-context-title>About this player</div><div class=hlv-context-note>Fixes and improvements by Kv4sMan</div><button type=button>`), _tmpl$18 = /* @__PURE__ */ template(`<div class=hlv-crosshair aria-hidden=true>`), _tmpl$19 = /* @__PURE__ */ template(`<div class=hlv-chat-line>`), _tmpl$20 = /* @__PURE__ */ template(`<div class=hlv-killfeed-entry><span class=hlv-killfeed-killer></span><span class=hlv-killfeed-weapon></span><span class=hlv-killfeed-victim>`);
 function App(props) {
   let screen2 = null;
   let fadeOut = void 0;
@@ -30234,8 +30234,38 @@ function App(props) {
   const [fps, setFps] = createSignal(0);
   const [contextMenu, setContextMenu] = createSignal(null);
   const [showAdminStats, setShowAdminStats] = createSignal(false);
-  const [diagnosticTick, setDiagnosticTick] = createSignal(0);
-  const [gpuRenderer, setGpuRenderer] = createSignal("unknown");
+  const [diagnostics, setDiagnostics] = createSignal({
+    browser: navigator.userAgent,
+    gpu: "unknown",
+    canvas: "",
+    fpsAverage: 0,
+    fpsLow: 0,
+    fpsMinimum: 0,
+    missedFrames: 0,
+    frameMs: 0,
+    updateMs: 0,
+    clearMs: 0,
+    skyMs: 0,
+    worldMs: 0,
+    studioMs: 0,
+    map: "not loaded",
+    scale: 1,
+    lightingCache: "",
+    lightGrid: "",
+    assetErrors: "none reported",
+    fpsHistory: []
+  });
+  let startDiagnostics = () => {
+  };
+  let stopDiagnostics = () => {
+  };
+  const toggleAdminDiagnostics = () => {
+    const enabled = !showAdminStats();
+    setShowAdminStats(enabled);
+    if (enabled) startDiagnostics();
+    else stopDiagnostics();
+    setContextMenu(null);
+  };
   const [gameState, setGameState] = createStore({
     mode: props.game.mode,
     cameraMode: props.game.player.cameraMode,
@@ -30278,7 +30308,11 @@ function App(props) {
     const root = props.root;
     const gl = game.context.gl;
     const debugRenderer = gl.getExtension("WEBGL_debug_renderer_info");
-    setGpuRenderer(String(debugRenderer ? gl.getParameter(debugRenderer.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER)));
+    const gpu = String(debugRenderer ? gl.getParameter(debugRenderer.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER));
+    setDiagnostics((previous) => ({
+      ...previous,
+      gpu
+    }));
     let fpsFrames = game.renderStats.frame;
     let fpsLastTime = performance.now();
     const fpsTimer = window.setInterval(() => {
@@ -30289,9 +30323,71 @@ function App(props) {
       fpsFrames = game.renderStats.frame;
       fpsLastTime = now2;
     }, 500);
-    const diagnosticsTimer = window.setInterval(() => {
-      if (showAdminStats()) setDiagnosticTick((n) => n + 1);
-    }, 250);
+    let diagnosticsRaf = 0;
+    let previousRafTime = 0;
+    let previousSnapshotTime = 0;
+    let frameSamples = [];
+    const captureDiagnostics = (time) => {
+      if (!showAdminStats()) {
+        diagnosticsRaf = 0;
+        return;
+      }
+      if (previousRafTime > 0) frameSamples.push({
+        time,
+        ms: time - previousRafTime
+      });
+      previousRafTime = time;
+      const cutoff = time - 5e3;
+      while (frameSamples.length && frameSamples[0].time < cutoff) frameSamples.shift();
+      if (time - previousSnapshotTime >= 200) {
+        const second = frameSamples.filter((sample) => sample.time >= time - 1e3);
+        const fps2 = second.length > 1 ? Math.round((second.length - 1) * 1e3 / (second[second.length - 1].time - second[0].time)) : 0;
+        const fpsHistory = [...diagnostics().fpsHistory.slice(-59), fps2];
+        const sortedFps = [...fpsHistory].filter((sample) => sample > 0).sort((a, b) => a - b);
+        const frameStats = game.renderStats;
+        const cacheStats = game.worldScene.getCacheDiagnostics();
+        const canvas = game.getCanvas();
+        const loader = game.loader;
+        const items = [...loader.map ? [loader.map] : [], ...loader.skies, ...loader.wads, ...loader.sounds, ...Object.values(loader.sprites), ...Object.values(loader.models)];
+        const errors = items.filter((item) => item.isError()).map((item) => `${item.type}: ${item.name}`);
+        const frameIntervals = frameSamples.map((sample) => sample.ms);
+        setDiagnostics((previous) => ({
+          ...previous,
+          canvas: `${canvas.width} × ${canvas.height} · DPR ${window.devicePixelRatio || 1}`,
+          fpsAverage: sortedFps.length ? Math.round(sortedFps.reduce((sum, sample) => sum + sample, 0) / sortedFps.length) : 0,
+          fpsLow: sortedFps.length ? sortedFps[Math.floor((sortedFps.length - 1) * 0.05)] : 0,
+          fpsMinimum: sortedFps.length ? sortedFps[0] : 0,
+          missedFrames: frameIntervals.filter((ms) => ms > 33).length,
+          frameMs: frameStats.totalMs,
+          updateMs: frameStats.updateMs,
+          clearMs: frameStats.clearMs,
+          skyMs: frameStats.skyMs,
+          worldMs: frameStats.worldMs,
+          studioMs: frameStats.studioMs,
+          map: game.mapName || "not loaded",
+          scale: game.renderScale,
+          lightingCache: `lighting ${cacheStats.lightingEntries}/4096 (${cacheStats.lightingEvictions} evictions) · glow ${cacheStats.glowEntries}/4096 (${cacheStats.glowEvictions} evictions)`,
+          lightGrid: `${cacheStats.lightingGridCells} cells · ${cacheStats.lightingTriangles} indexed triangles · ${cacheStats.largeLightingTriangles} large triangles`,
+          assetErrors: errors.length ? errors.join(", ") : "none reported",
+          fpsHistory
+        }));
+        previousSnapshotTime = time;
+      }
+      diagnosticsRaf = requestAnimationFrame(captureDiagnostics);
+    };
+    startDiagnostics = () => {
+      if (!diagnosticsRaf) {
+        previousRafTime = 0;
+        previousSnapshotTime = 0;
+        frameSamples = [];
+        diagnosticsRaf = requestAnimationFrame(captureDiagnostics);
+      }
+    };
+    stopDiagnostics = () => {
+      if (diagnosticsRaf) cancelAnimationFrame(diagnosticsRaf);
+      diagnosticsRaf = 0;
+      previousRafTime = 0;
+    };
     screen2.appendChild(game.getCanvas());
     Fullscreen.configure({
       canvas: () => game.getCanvas(),
@@ -30403,7 +30499,7 @@ function App(props) {
     onCleanup(() => {
       Fullscreen.configure(null);
       clearInterval(fpsTimer);
-      clearInterval(diagnosticsTimer);
+      stopDiagnostics();
       offLoadStart?.();
       offLoad?.();
       offZoom();
@@ -30595,7 +30691,7 @@ function App(props) {
     get children() {
       var _el$ = _tmpl$15(), _el$2 = _el$.firstChild, _el$3 = _el$2.firstChild, _el$0 = _el$3.nextSibling;
       _el$0.firstChild;
-      var _el$11 = _el$0.nextSibling;
+      var _el$54 = _el$0.nextSibling;
       insert(_el$3, title);
       insert(_el$2, createComponent(Show, {
         get when() {
@@ -30619,10 +30715,10 @@ function App(props) {
               return gameState.spectatorPlayers;
             },
             children: (player) => (() => {
-              var _el$41 = _tmpl$16();
-              insert(_el$41, () => player.name);
-              createRenderEffect(() => _el$41.value = player.index);
-              return _el$41;
+              var _el$84 = _tmpl$16();
+              insert(_el$84, () => player.name);
+              createRenderEffect(() => _el$84.value = player.index);
+              return _el$84;
             })()
           }));
           createRenderEffect(() => _el$9.value = gameState.observedPlayer);
@@ -30635,107 +30731,72 @@ function App(props) {
           return showAdminStats();
         },
         get children() {
-          var _el$10 = _tmpl$3();
-          insert(_el$10, (() => {
-            var _c$ = memo(() => diagnosticTick() >= 0);
-            return () => _c$() && (() => {
-              const stats = props.game.renderStats;
-              const canvas = props.game.getCanvas();
-              const caches = props.game.worldScene.getCacheDiagnostics();
-              const loader = props.game.loader;
-              const loadItems = [...loader.map ? [loader.map] : [], ...loader.skies, ...loader.wads, ...loader.sounds, ...Object.values(loader.sprites), ...Object.values(loader.models)];
-              const failedAssets = loadItems.filter((item) => item.isError()).map((item) => `${item.type}: ${item.name}`);
-              return [(() => {
-                var _el$42 = _tmpl$17();
-                _el$42.firstChild;
-                insert(_el$42, () => navigator.userAgent, null);
-                return _el$42;
-              })(), (() => {
-                var _el$44 = _tmpl$18();
-                _el$44.firstChild;
-                insert(_el$44, gpuRenderer, null);
-                return _el$44;
-              })(), (() => {
-                var _el$46 = _tmpl$19(), _el$47 = _el$46.firstChild, _el$50 = _el$47.nextSibling, _el$48 = _el$50.nextSibling, _el$51 = _el$48.nextSibling;
-                _el$51.nextSibling;
-                insert(_el$46, () => canvas.width, _el$50);
-                insert(_el$46, () => canvas.height, _el$51);
-                insert(_el$46, () => window.devicePixelRatio || 1, null);
-                return _el$46;
-              })(), (() => {
-                var _el$52 = _tmpl$20(), _el$53 = _el$52.firstChild, _el$57 = _el$53.nextSibling, _el$54 = _el$57.nextSibling, _el$58 = _el$54.nextSibling, _el$55 = _el$58.nextSibling, _el$59 = _el$55.nextSibling;
-                _el$59.nextSibling;
-                insert(_el$52, fps, _el$57);
-                insert(_el$52, () => stats.totalMs.toFixed(1), _el$58);
-                insert(_el$52, () => stats.updateMs.toFixed(1), _el$59);
-                return _el$52;
-              })(), (() => {
-                var _el$60 = _tmpl$21(), _el$61 = _el$60.firstChild, _el$66 = _el$61.nextSibling, _el$62 = _el$66.nextSibling, _el$67 = _el$62.nextSibling, _el$63 = _el$67.nextSibling, _el$68 = _el$63.nextSibling, _el$64 = _el$68.nextSibling, _el$69 = _el$64.nextSibling;
-                _el$69.nextSibling;
-                insert(_el$60, () => stats.clearMs.toFixed(1), _el$66);
-                insert(_el$60, () => stats.skyMs.toFixed(1), _el$67);
-                insert(_el$60, () => stats.worldMs.toFixed(1), _el$68);
-                insert(_el$60, () => stats.studioMs.toFixed(1), _el$69);
-                return _el$60;
-              })(), (() => {
-                var _el$70 = _tmpl$22(), _el$71 = _el$70.firstChild, _el$73 = _el$71.nextSibling;
-                _el$73.nextSibling;
-                insert(_el$70, () => props.game.mapName || "not loaded", _el$73);
-                insert(_el$70, () => props.game.renderScale, null);
-                return _el$70;
-              })(), (() => {
-                var _el$74 = _tmpl$23(), _el$75 = _el$74.firstChild, _el$80 = _el$75.nextSibling, _el$76 = _el$80.nextSibling, _el$81 = _el$76.nextSibling, _el$77 = _el$81.nextSibling, _el$82 = _el$77.nextSibling, _el$78 = _el$82.nextSibling, _el$83 = _el$78.nextSibling;
-                _el$83.nextSibling;
-                insert(_el$74, () => caches.lightingEntries, _el$80);
-                insert(_el$74, () => caches.lightingEvictions, _el$81);
-                insert(_el$74, () => caches.glowEntries, _el$82);
-                insert(_el$74, () => caches.glowEvictions, _el$83);
-                return _el$74;
-              })(), (() => {
-                var _el$84 = _tmpl$24(), _el$85 = _el$84.firstChild, _el$89 = _el$85.nextSibling, _el$86 = _el$89.nextSibling, _el$90 = _el$86.nextSibling, _el$87 = _el$90.nextSibling, _el$91 = _el$87.nextSibling;
-                _el$91.nextSibling;
-                insert(_el$84, () => caches.lightingGridCells, _el$89);
-                insert(_el$84, () => caches.lightingTriangles, _el$90);
-                insert(_el$84, () => caches.largeLightingTriangles, _el$91);
-                return _el$84;
-              })(), (() => {
-                var _el$92 = _tmpl$25();
-                _el$92.firstChild;
-                insert(_el$92, (() => {
-                  var _c$2 = memo(() => !!failedAssets.length);
-                  return () => _c$2() ? failedAssets.join(", ") : "none reported";
-                })(), null);
-                return _el$92;
-              })()];
-            })();
-          })());
+          var _el$10 = _tmpl$3(), _el$11 = _el$10.firstChild;
+          _el$11.firstChild;
+          var _el$13 = _el$11.nextSibling;
+          _el$13.firstChild;
+          var _el$15 = _el$13.nextSibling, _el$16 = _el$15.firstChild, _el$18 = _el$16.nextSibling;
+          _el$18.nextSibling;
+          var _el$19 = _el$15.nextSibling, _el$20 = _el$19.firstChild, _el$24 = _el$20.nextSibling, _el$21 = _el$24.nextSibling, _el$25 = _el$21.nextSibling, _el$22 = _el$25.nextSibling, _el$26 = _el$22.nextSibling;
+          _el$26.nextSibling;
+          var _el$27 = _el$19.nextSibling, _el$28 = _el$27.firstChild, _el$29 = _el$28.nextSibling, _el$30 = _el$27.nextSibling, _el$31 = _el$30.firstChild, _el$38 = _el$31.nextSibling, _el$32 = _el$38.nextSibling, _el$39 = _el$32.nextSibling, _el$33 = _el$39.nextSibling, _el$40 = _el$33.nextSibling, _el$34 = _el$40.nextSibling, _el$41 = _el$34.nextSibling, _el$35 = _el$41.nextSibling, _el$42 = _el$35.nextSibling, _el$36 = _el$42.nextSibling, _el$43 = _el$36.nextSibling;
+          _el$43.nextSibling;
+          var _el$44 = _el$30.nextSibling, _el$45 = _el$44.firstChild, _el$47 = _el$45.nextSibling;
+          _el$47.nextSibling;
+          var _el$48 = _el$44.nextSibling;
+          _el$48.firstChild;
+          var _el$50 = _el$48.nextSibling;
+          _el$50.firstChild;
+          var _el$52 = _el$50.nextSibling;
+          _el$52.firstChild;
+          insert(_el$11, () => diagnostics().browser, null);
+          insert(_el$13, () => diagnostics().gpu, null);
+          insert(_el$15, () => diagnostics().canvas || "waiting for frame", _el$18);
+          insert(_el$15, () => document.visibilityState, null);
+          insert(_el$19, () => diagnostics().fpsAverage, _el$24);
+          insert(_el$19, () => diagnostics().fpsLow, _el$25);
+          insert(_el$19, () => diagnostics().fpsMinimum, _el$26);
+          insert(_el$19, () => diagnostics().missedFrames, null);
+          insert(_el$30, () => diagnostics().frameMs.toFixed(1), _el$38);
+          insert(_el$30, () => diagnostics().updateMs.toFixed(1), _el$39);
+          insert(_el$30, () => diagnostics().clearMs.toFixed(1), _el$40);
+          insert(_el$30, () => diagnostics().skyMs.toFixed(1), _el$41);
+          insert(_el$30, () => diagnostics().worldMs.toFixed(1), _el$42);
+          insert(_el$30, () => diagnostics().studioMs.toFixed(1), _el$43);
+          insert(_el$44, () => diagnostics().map, _el$47);
+          insert(_el$44, () => diagnostics().scale, null);
+          insert(_el$48, () => diagnostics().lightingCache, null);
+          insert(_el$50, () => diagnostics().lightGrid, null);
+          insert(_el$52, () => diagnostics().assetErrors, null);
+          createRenderEffect(() => setAttribute(_el$29, "points", diagnostics().fpsHistory.map((value, index, values) => {
+            const x = values.length > 1 ? index / (values.length - 1) * 320 : 320;
+            const y = 64 - Math.max(0, Math.min(80, value)) / 80 * 64;
+            return `${x},${y}`;
+          }).join(" ")));
           return _el$10;
         }
-      }), _el$11);
+      }), _el$54);
       insert(_el$2, createComponent(Show, {
         get when() {
           return contextMenu();
         },
         children: (position2) => (() => {
-          var _el$94 = _tmpl$26(), _el$95 = _el$94.firstChild, _el$96 = _el$95.nextSibling, _el$97 = _el$96.nextSibling;
-          _el$94.$$click = (e) => e.stopPropagation();
-          _el$97.$$click = () => {
-            setShowAdminStats(!showAdminStats());
-            setContextMenu(null);
-          };
-          insert(_el$97, () => showAdminStats() ? "Hide diagnostics" : "Admin diagnostics");
+          var _el$85 = _tmpl$17(), _el$86 = _el$85.firstChild, _el$87 = _el$86.nextSibling, _el$88 = _el$87.nextSibling;
+          _el$85.$$click = (e) => e.stopPropagation();
+          _el$88.$$click = toggleAdminDiagnostics;
+          insert(_el$88, () => showAdminStats() ? "Hide diagnostics" : "Admin diagnostics");
           createRenderEffect((_p$) => {
             var _v$12 = `${position2().x}px`, _v$13 = `${position2().y}px`;
-            _v$12 !== _p$.e && setStyleProperty(_el$94, "left", _p$.e = _v$12);
-            _v$13 !== _p$.t && setStyleProperty(_el$94, "top", _p$.t = _v$13);
+            _v$12 !== _p$.e && setStyleProperty(_el$85, "left", _p$.e = _v$12);
+            _v$13 !== _p$.t && setStyleProperty(_el$85, "top", _p$.t = _v$13);
             return _p$;
           }, {
             e: void 0,
             t: void 0
           });
-          return _el$94;
+          return _el$85;
         })()
-      }), _el$11);
+      }), _el$54);
       insert(_el$2, createComponent(Loading, {
         get game() {
           return props.game;
@@ -30743,12 +30804,12 @@ function App(props) {
         get visible() {
           return isLoading();
         }
-      }), _el$11);
-      _el$11.$$dblclick = () => onScreenDblClick();
-      _el$11.$$click = () => onScreenClick();
+      }), _el$54);
+      _el$54.$$dblclick = () => onScreenDblClick();
+      _el$54.$$click = () => onScreenClick();
       use((node) => {
         screen2 = node;
-      }, _el$11);
+      }, _el$54);
       insert(_el$2, createComponent(Show, {
         get when() {
           return memo(() => gameState.mode === PlayerMode.REPLAY)() && !isLoading();
@@ -30759,16 +30820,16 @@ function App(props) {
               return memo(() => !!zoomed())() && props.game.hudSprites["sprites/crosshairs.spr"];
             },
             get fallback() {
-              return _tmpl$27();
+              return _tmpl$18();
             },
             get children() {
-              var _el$12 = _tmpl$4();
+              var _el$55 = _tmpl$4();
               createRenderEffect((_p$) => {
                 var _v$ = `url('${props.game.hudSprites["sprites/crosshairs.spr"]}')`, _v$2 = zoomCrossbow() ? "-24px -96px" : "-96px 0px", _v$3 = zoomCrossbow() ? "104px" : "24px", _v$4 = zoomCrossbow() ? "16px" : "24px";
-                _v$ !== _p$.e && setStyleProperty(_el$12, "background-image", _p$.e = _v$);
-                _v$2 !== _p$.t && setStyleProperty(_el$12, "background-position", _p$.t = _v$2);
-                _v$3 !== _p$.a && setStyleProperty(_el$12, "width", _p$.a = _v$3);
-                _v$4 !== _p$.o && setStyleProperty(_el$12, "height", _p$.o = _v$4);
+                _v$ !== _p$.e && setStyleProperty(_el$55, "background-image", _p$.e = _v$);
+                _v$2 !== _p$.t && setStyleProperty(_el$55, "background-position", _p$.t = _v$2);
+                _v$3 !== _p$.a && setStyleProperty(_el$55, "width", _p$.a = _v$3);
+                _v$4 !== _p$.o && setStyleProperty(_el$55, "height", _p$.o = _v$4);
                 return _p$;
               }, {
                 e: void 0,
@@ -30776,14 +30837,14 @@ function App(props) {
                 a: void 0,
                 o: void 0
               });
-              return _el$12;
+              return _el$55;
             }
           }), (() => {
-            var _el$13 = _tmpl$6(), _el$14 = _el$13.firstChild, _el$15 = _el$14.firstChild;
-            _el$15.firstChild;
-            _el$13.$$dblclick = (e) => e.stopPropagation();
-            _el$13.$$click = (e) => e.stopPropagation();
-            _el$15.$$click = () => {
+            var _el$56 = _tmpl$6(), _el$57 = _el$56.firstChild, _el$58 = _el$57.firstChild;
+            _el$58.firstChild;
+            _el$56.$$dblclick = (e) => e.stopPropagation();
+            _el$56.$$click = (e) => e.stopPropagation();
+            _el$58.$$click = () => {
               const next = !mapVisible();
               setMapVisible(next);
               try {
@@ -30791,20 +30852,20 @@ function App(props) {
               } catch {
               }
             };
-            insert(_el$15, () => mapVisible() ? "−" : "+", null);
-            insert(_el$14, createComponent(Show, {
+            insert(_el$58, () => mapVisible() ? "−" : "+", null);
+            insert(_el$57, createComponent(Show, {
               get when() {
                 return mapVisible();
               },
               get children() {
-                var _el$17 = _tmpl$5();
-                _el$17.$$click = () => setMapExpanded(!mapExpanded());
-                insert(_el$17, () => mapExpanded() ? "↙" : "↗");
-                createRenderEffect(() => setAttribute(_el$17, "aria-pressed", mapExpanded()));
-                return _el$17;
+                var _el$60 = _tmpl$5();
+                _el$60.$$click = () => setMapExpanded(!mapExpanded());
+                insert(_el$60, () => mapExpanded() ? "↙" : "↗");
+                createRenderEffect(() => setAttribute(_el$60, "aria-pressed", mapExpanded()));
+                return _el$60;
               }
             }), null);
-            insert(_el$13, createComponent(Show, {
+            insert(_el$56, createComponent(Show, {
               get when() {
                 return mapVisible();
               },
@@ -30822,10 +30883,10 @@ function App(props) {
             }), null);
             createRenderEffect((_p$) => {
               var _v$5 = !!mapExpanded(), _v$6 = !mapVisible(), _v$7 = mapVisible() ? "Скрыть миникарту / Hide minimap" : "Показать миникарту / Show minimap", _v$8 = mapVisible();
-              _v$5 !== _p$.e && _el$13.classList.toggle("expanded", _p$.e = _v$5);
-              _v$6 !== _p$.t && _el$13.classList.toggle("collapsed", _p$.t = _v$6);
-              _v$7 !== _p$.a && setAttribute(_el$15, "aria-label", _p$.a = _v$7);
-              _v$8 !== _p$.o && setAttribute(_el$15, "aria-expanded", _p$.o = _v$8);
+              _v$5 !== _p$.e && _el$56.classList.toggle("expanded", _p$.e = _v$5);
+              _v$6 !== _p$.t && _el$56.classList.toggle("collapsed", _p$.t = _v$6);
+              _v$7 !== _p$.a && setAttribute(_el$58, "aria-label", _p$.a = _v$7);
+              _v$8 !== _p$.o && setAttribute(_el$58, "aria-expanded", _p$.o = _v$8);
               return _p$;
             }, {
               e: void 0,
@@ -30833,66 +30894,66 @@ function App(props) {
               a: void 0,
               o: void 0
             });
-            return _el$13;
+            return _el$56;
           })(), (() => {
-            var _el$18 = _tmpl$12(), _el$19 = _el$18.firstChild, _el$20 = _el$19.nextSibling;
-            insert(_el$19, createComponent(For, {
+            var _el$61 = _tmpl$12(), _el$62 = _el$61.firstChild, _el$63 = _el$62.nextSibling;
+            insert(_el$62, createComponent(For, {
               get each() {
                 return gameState.chat;
               },
               children: (entry) => (() => {
-                var _el$99 = _tmpl$28();
-                insert(_el$99, () => entry.text);
-                return _el$99;
+                var _el$90 = _tmpl$19();
+                insert(_el$90, () => entry.text);
+                return _el$90;
               })()
             }));
-            insert(_el$20, createComponent(Show, {
+            insert(_el$63, createComponent(Show, {
               get when() {
                 return gameState.healthKnown;
               },
               get children() {
-                var _el$21 = _tmpl$7(), _el$22 = _el$21.firstChild, _el$23 = _el$22.nextSibling;
-                insert(_el$23, () => gameState.health);
-                return _el$21;
+                var _el$64 = _tmpl$7(), _el$65 = _el$64.firstChild, _el$66 = _el$65.nextSibling;
+                insert(_el$66, () => gameState.health);
+                return _el$64;
               }
             }), null);
-            insert(_el$20, createComponent(Show, {
+            insert(_el$63, createComponent(Show, {
               get when() {
                 return gameState.armorKnown;
               },
               get children() {
-                var _el$24 = _tmpl$8(), _el$25 = _el$24.firstChild, _el$26 = _el$25.nextSibling;
-                insert(_el$26, () => gameState.armor);
-                return _el$24;
+                var _el$67 = _tmpl$8(), _el$68 = _el$67.firstChild, _el$69 = _el$68.nextSibling;
+                insert(_el$69, () => gameState.armor);
+                return _el$67;
               }
             }), null);
-            insert(_el$18, createComponent(Show, {
+            insert(_el$61, createComponent(Show, {
               get when() {
                 return gameState.clipKnown || gameState.ammoKnown || gameState.showSecondaryAmmo && gameState.secondaryAmmoKnown;
               },
               get children() {
-                var _el$27 = _tmpl$11();
-                insert(_el$27, createComponent(Show, {
+                var _el$70 = _tmpl$11();
+                insert(_el$70, createComponent(Show, {
                   get when() {
                     return gameState.weaponIcon;
                   },
                   get children() {
-                    var _el$28 = _tmpl$9();
-                    createRenderEffect(() => setAttribute(_el$28, "src", props.game.hudSprites[gameState.weaponIcon]));
-                    return _el$28;
+                    var _el$71 = _tmpl$9();
+                    createRenderEffect(() => setAttribute(_el$71, "src", props.game.hudSprites[gameState.weaponIcon]));
+                    return _el$71;
                   }
                 }), null);
-                insert(_el$27, createComponent(Show, {
+                insert(_el$70, createComponent(Show, {
                   get when() {
                     return gameState.clipKnown;
                   },
                   get children() {
-                    var _el$29 = _tmpl$0();
-                    insert(_el$29, () => gameState.clip);
-                    return _el$29;
+                    var _el$72 = _tmpl$0();
+                    insert(_el$72, () => gameState.clip);
+                    return _el$72;
                   }
                 }), null);
-                insert(_el$27, createComponent(Show, {
+                insert(_el$70, createComponent(Show, {
                   get when() {
                     return memo(() => !!gameState.clipKnown)() && gameState.ammoKnown;
                   },
@@ -30900,52 +30961,52 @@ function App(props) {
                     return _tmpl$1();
                   }
                 }), null);
-                insert(_el$27, createComponent(Show, {
+                insert(_el$70, createComponent(Show, {
                   get when() {
                     return gameState.ammoKnown;
                   },
                   get children() {
-                    var _el$31 = _tmpl$0();
-                    insert(_el$31, () => gameState.ammo);
-                    return _el$31;
+                    var _el$74 = _tmpl$0();
+                    insert(_el$74, () => gameState.ammo);
+                    return _el$74;
                   }
                 }), null);
-                insert(_el$27, createComponent(Show, {
+                insert(_el$70, createComponent(Show, {
                   get when() {
                     return memo(() => !!gameState.showSecondaryAmmo)() && gameState.secondaryAmmoKnown;
                   },
                   get children() {
-                    var _el$32 = _tmpl$10(), _el$33 = _el$32.firstChild, _el$34 = _el$33.nextSibling;
-                    insert(_el$34, () => gameState.secondaryAmmo);
-                    createRenderEffect(() => setAttribute(_el$33, "src", props.game.hudSprites["sprites/hud_ammo_9mmAR_grenade.spr"]));
-                    return _el$32;
+                    var _el$75 = _tmpl$10(), _el$76 = _el$75.firstChild, _el$77 = _el$76.nextSibling;
+                    insert(_el$77, () => gameState.secondaryAmmo);
+                    createRenderEffect(() => setAttribute(_el$76, "src", props.game.hudSprites["sprites/hud_ammo_9mmAR_grenade.spr"]));
+                    return _el$75;
                   }
                 }), null);
-                return _el$27;
+                return _el$70;
               }
             }), null);
-            return _el$18;
+            return _el$61;
           })(), (() => {
-            var _el$35 = _tmpl$13();
-            insert(_el$35, createComponent(For, {
+            var _el$78 = _tmpl$13();
+            insert(_el$78, createComponent(For, {
               get each() {
                 return gameState.killFeed;
               },
               children: (entry) => {
                 const icon = getDeathIconRect(entry.weapon);
                 return (() => {
-                  var _el$100 = _tmpl$29(), _el$101 = _el$100.firstChild, _el$102 = _el$101.nextSibling, _el$103 = _el$102.nextSibling;
-                  insert(_el$101, () => entry.killer);
-                  insert(_el$103, () => entry.victim);
+                  var _el$91 = _tmpl$20(), _el$92 = _el$91.firstChild, _el$93 = _el$92.nextSibling, _el$94 = _el$93.nextSibling;
+                  insert(_el$92, () => entry.killer);
+                  insert(_el$94, () => entry.victim);
                   createRenderEffect((_p$) => {
                     var _v$14 = entry.killerColor, _v$15 = !!entry.headshot, _v$16 = `${icon[2]}px`, _v$17 = `url("${props.game.hudSprites["sprites/320hud1.spr"] || ""}")`, _v$18 = `-${icon[0]}px -${icon[1]}px`, _v$19 = entry.weapon, _v$20 = entry.victimColor;
-                    _v$14 !== _p$.e && setStyleProperty(_el$101, "color", _p$.e = _v$14);
-                    _v$15 !== _p$.t && _el$102.classList.toggle("is-headshot", _p$.t = _v$15);
-                    _v$16 !== _p$.a && setStyleProperty(_el$102, "width", _p$.a = _v$16);
-                    _v$17 !== _p$.o && setStyleProperty(_el$102, "background-image", _p$.o = _v$17);
-                    _v$18 !== _p$.i && setStyleProperty(_el$102, "background-position", _p$.i = _v$18);
-                    _v$19 !== _p$.n && setAttribute(_el$102, "title", _p$.n = _v$19);
-                    _v$20 !== _p$.s && setStyleProperty(_el$103, "color", _p$.s = _v$20);
+                    _v$14 !== _p$.e && setStyleProperty(_el$92, "color", _p$.e = _v$14);
+                    _v$15 !== _p$.t && _el$93.classList.toggle("is-headshot", _p$.t = _v$15);
+                    _v$16 !== _p$.a && setStyleProperty(_el$93, "width", _p$.a = _v$16);
+                    _v$17 !== _p$.o && setStyleProperty(_el$93, "background-image", _p$.o = _v$17);
+                    _v$18 !== _p$.i && setStyleProperty(_el$93, "background-position", _p$.i = _v$18);
+                    _v$19 !== _p$.n && setAttribute(_el$93, "title", _p$.n = _v$19);
+                    _v$20 !== _p$.s && setStyleProperty(_el$94, "color", _p$.s = _v$20);
                     return _p$;
                   }, {
                     e: void 0,
@@ -30956,18 +31017,18 @@ function App(props) {
                     n: void 0,
                     s: void 0
                   });
-                  return _el$100;
+                  return _el$91;
                 })();
               }
             }));
-            return _el$35;
+            return _el$78;
           })(), (() => {
-            var _el$36 = _tmpl$14(), _el$37 = _el$36.firstChild, _el$38 = _el$37.firstChild, _el$39 = _el$37.nextSibling, _el$40 = _el$39.firstChild;
-            insert(_el$37, () => Math.floor(gameState.timerSeconds / 60).toString().padStart(2, "0"), _el$38);
-            insert(_el$37, () => Math.floor(gameState.timerSeconds % 60).toString().padStart(2, "0"), null);
-            insert(_el$39, () => gameState.scores[0]?.frags ?? 0, _el$40);
-            insert(_el$39, () => gameState.scores[1]?.frags ?? 0, null);
-            return _el$36;
+            var _el$79 = _tmpl$14(), _el$80 = _el$79.firstChild, _el$81 = _el$80.firstChild, _el$82 = _el$80.nextSibling, _el$83 = _el$82.firstChild;
+            insert(_el$80, () => Math.floor(gameState.timerSeconds / 60).toString().padStart(2, "0"), _el$81);
+            insert(_el$80, () => Math.floor(gameState.timerSeconds % 60).toString().padStart(2, "0"), null);
+            insert(_el$82, () => gameState.scores[0]?.frags ?? 0, _el$83);
+            insert(_el$82, () => gameState.scores[1]?.frags ?? 0, null);
+            return _el$79;
           })()];
         }
       }), null);
