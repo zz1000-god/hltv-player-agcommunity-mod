@@ -6883,10 +6883,31 @@ const updateGame = (game, state, dt) => {
       (event) => event.victimIndex === playerSlot && event.time <= currentTime
     ) : void 0;
     let forcedDeathStart;
+    let settledCorpse = false;
+    let deathSequences = [];
+    if (isDeadCorpse || deathEvent) {
+      const deathSequenceCache = game.deathSequenceCache ||= /* @__PURE__ */ new Map();
+      deathSequences = deathSequenceCache.get(model);
+      if (!deathSequences) {
+        deathSequences = game.studioScene.getSequences(model).map((info, index2) => ({ info, index: index2, name: String(info.name || "").toLowerCase() })).filter(
+          ({ info, name }) => info.frameCount > 1 && info.fps > 0 && (/^(death|die|crouch_die|crouch_death)(?:\d|_|$)/.test(name) || /^(head|gut|left|right|back)(?:\d|$)/.test(name))
+        );
+        if (deathSequences.length) deathSequenceCache.set(model, deathSequences);
+      }
+    }
+    if (isDeadCorpse && !deathEvent && deathSequences.length) {
+      // Corpse that already existed when the demo started: there is no death event for it,
+      // and the player entity in this slot may be alive (running/jumping). Never borrow
+      // the live player's pose; lay the corpse down in the final frame of a death sequence.
+      const ownSequence = Number(entity.sequence) || 0;
+      const ownIsDeath = deathSequences.some((item) => item.index === ownSequence);
+      const seed = (Math.imul(index + 1, 2654435761) ^ playerSlot * 73244475) >>> 0;
+      sequence = ownIsDeath ? ownSequence : deathSequences[seed % deathSequences.length].index;
+      networkFrame = 255;
+      settledCorpse = true;
+      animationTransition = void 0;
+    }
     if (deathEvent) {
-      const deathSequences = game.studioScene.getSequences(model).map((info, index2) => ({ info, index: index2, name: String(info.name || "").toLowerCase() })).filter(
-        ({ info, name }) => info.frameCount > 1 && info.fps > 0 && (/^(death|die|crouch_die|crouch_death)(?:\d|_|$)/.test(name) || /^(head|gut|left|right|back)(?:\d|$)/.test(name))
-      );
       if (deathSequences.length) {
         const seed = (Math.trunc(deathEvent.time * 1e3) ^ playerSlot * 73244475) >>> 0;
         const chosen = deathSequences[seed % deathSequences.length];
@@ -6951,7 +6972,7 @@ const updateGame = (game, state, dt) => {
       animationStartedAt,
       networkAnimTime: entityAnimTime,
       networkFrame,
-      framerate: forcedDeathStart !== void 0 ? 1 : Number.isFinite(Number(animationEntity.framerate)) ? Number(animationEntity.framerate) : 1,
+      framerate: settledCorpse ? 0 : forcedDeathStart !== void 0 ? 1 : Number.isFinite(Number(animationEntity.framerate)) ? Number(animationEntity.framerate) : 1,
       playerPitch: playerInfo ? pitch : void 0,
       blend0: Number(animationEntity["blending[0]"]) || 0,
       blend1: Number(animationEntity["blending[1]"]) || 0,
@@ -6970,9 +6991,9 @@ const updateGame = (game, state, dt) => {
         ...beam,
         sequence,
         frame: networkFrame,
-        framerate: forcedDeathStart !== void 0 ? 1 : Number.isFinite(Number(animationEntity.framerate)) ? Number(animationEntity.framerate) : 1,
-        "blending[0]": animationEntity["blending[0]"],
-        "blending[1]": animationEntity["blending[1]"],
+        framerate: settledCorpse ? 0 : forcedDeathStart !== void 0 ? 1 : Number.isFinite(Number(animationEntity.framerate)) ? Number(animationEntity.framerate) : 1,
+        "blending[0]": settledCorpse ? 0 : animationEntity["blending[0]"],
+        "blending[1]": settledCorpse ? 0 : animationEntity["blending[1]"],
         ...[0, 1, 2, 3].reduce((controllers, controllerIndex) => {
           controllers[`controller[${controllerIndex}]`] = animationEntity[`controller[${controllerIndex}]`];
           return controllers;
