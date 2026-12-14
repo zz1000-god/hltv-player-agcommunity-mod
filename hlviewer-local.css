@@ -1,0 +1,71 @@
+/* Styles are supplied by the captured site stylesheet in the local test page. */
+/* Styles are supplied by the captured site stylesheet in the local test page. */
+/* Styles are supplied by the captured site stylesheet in the local test page. */
+/* Styles are supplied by the captured site stylesheet in the local test page. */
+/* Styles are supplied by the captured site stylesheet in the local test page. */
+/* Styles are supplied by the captured site stylesheet in the local test page. */
+/* Styles are supplied by the captured site stylesheet in the local test page. */
+/* Styles are supplied by the captured site stylesheet in the local test page. */
+.hlv-fps {
+  position: absolute;
+  z-index: 30;
+  top: 42px;
+  right: 12px;
+  padding: 4px 8px;
+  border-radius: 4px;
+  color: #fff;
+  background: #08090bd9;
+  border: 1px solid #ffffff2b;
+  font: 600 14px/1.2 ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+
+.hlv-admin-stats {
+  position: absolute;
+  z-index: 31;
+  top: 76px;
+  right: 12px;
+  max-width: min(560px, calc(100% - 24px));
+  padding: 8px 10px;
+  border: 1px solid #ffffff35;
+  border-radius: 4px;
+  color: #eee;
+  background: #08090be8;
+  font: 11px/1.5 ui-monospace, SFMono-Regular, Consolas, monospace;
+  overflow-wrap: anywhere;
+  pointer-events: none;
+}
+
+.hlv-context-menu {
+  position: fixed;
+  z-index: 1000;
+  min-width: 230px;
+  max-width: min(320px, calc(100vw - 16px));
+  padding: 6px;
+  border: 1px solid #ffffff35;
+  border-radius: 6px;
+  color: #fff;
+  background: #101114f5;
+  box-shadow: 0 8px 28px #0009;
+  font: 13px/1.4 system-ui, sans-serif;
+}
+
+.hlv-context-title { padding: 5px 8px; font-weight: 700; }
+.hlv-context-note { padding: 4px 8px 8px; color: #bfc2ca; }
+.hlv-context-menu button {
+  width: 100%;
+  padding: 7px 8px;
+  border: 0;
+  border-radius: 4px;
+  color: inherit;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+.hlv-context-menu button:hover { background: #ffffff1a; }
+
+@media (max-width: 640px) {
+  .hlv-fps { top: 64px; right: 6px; font-size: 12px; }
+  .hlv-admin-stats { top: 92px; right: 6px; max-width: calc(100% - 12px); }
+}
