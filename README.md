@@ -8,8 +8,7 @@ Tampermonkey distribution of the modified HLTV demo viewer by Kv4sMan.
 - Lock Chase Cam and Free Chase Cam
 - FOV setting with a default of 110
 - FPS display in fullscreen and an optional Admin diagnostics panel
-- Player performance improvements and related UI fixes
-- Bounded world caches to avoid periodic full-cache rebuilds
+- Rendering optimizations: bounded caches, spatially indexed light sampling, reduced per-frame DOM reads and allocations
 
 ## Install
 
@@ -28,6 +27,4 @@ Build from `hlviewer-src` with `npm run build`, then replace `hlviewer.js` and `
 
 The browser must support import maps and allow Tampermonkey to inject the import map at document start. The player module is served by jsDelivr with JavaScript MIME type and cross-origin access.
 
-Admin diagnostics are hidden by default. Right-click the player and choose **Admin diagnostics** to inspect browser/GPU/frame timing and any failed asset loads.
-
-
+Admin diagnostics are hidden by default. Right-click the player and choose **Admin diagnostics** to inspect browser/GPU/frame timing, cache pressure, and failed asset loads.
