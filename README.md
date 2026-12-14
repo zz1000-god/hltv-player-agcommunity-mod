@@ -13,13 +13,15 @@ Tampermonkey distribution of the modified HLTV demo viewer by Kv4sMan.
 ## Install
 
 1. Install Tampermonkey in Firefox, Edge, or Chrome.
-2. Open this link and confirm installation:
-   https://raw.githubusercontent.com/zz1000-god/hltv-player-agcommunity-mod/main/hltv-player-agcommunity-mod.user.js
+2. Open the latest release userscript and confirm installation:
+   https://github.com/zz1000-god/hltv-player-agcommunity-mod/releases/latest/download/hltv-player-agcommunity-mod.user.js
 3. Open or reload a match page on `agcommunity.ru`.
 
 The userscript changes only `/matches/...` pages so it cannot affect loading on the rest of the site. If you navigate to a match through the site's client-side routing and the mod does not appear, reload that match page once. The stylesheet is requested only after the player appears.
 
 The import-map key currently targets `/demo-viewer/hlviewer.js?v=agvitals-ammo-v4`. If the site changes this versioned URL, update `originalPlayerModule` in the userscript.
+
+Tampermonkey checks the latest GitHub Release through `@updateURL` and downloads the attached userscript. Pushing a `vX.Y.Z` tag creates a release and attaches the userscript automatically.
 
 ## Update the player build
 
