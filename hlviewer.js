@@ -9072,8 +9072,6 @@ class WorldScene {
     this.lightingGrid = /* @__PURE__ */ new Map();
     this.largeLightingTriangles = [];
     this.lightingTriangleCount = 0;
-    this.worldFacesLastFrame = 0;
-    this.worldFacesDrawnLastFrame = 0;
     this.glowVisibilityCache = /* @__PURE__ */ new Map();
     this.lightingCacheEvictions = 0;
     this.glowCacheEvictions = 0;
@@ -9127,12 +9125,6 @@ class WorldScene {
       largeLightingTriangles: this.largeLightingTriangles.length,
       glowEntries: this.glowVisibilityCache.size,
       glowEvictions: this.glowCacheEvictions
-    };
-  }
-  getVisibilityDiagnostics() {
-    return {
-      worldFaces: this.worldFacesLastFrame,
-      worldFacesDrawn: this.worldFacesDrawnLastFrame
     };
   }
   getRenderColor(entity) {
@@ -9461,27 +9453,8 @@ class WorldScene {
         const faceInfo = {
           offset: currentVertex,
           length: 0,
-          textureIndex: -1,
-          center: [0, 0, 0],
-          radius: 0
+          textureIndex: -1
         };
-        let minX = Number.POSITIVE_INFINITY;
-        let minY = Number.POSITIVE_INFINITY;
-        let minZ = Number.POSITIVE_INFINITY;
-        let maxX = Number.NEGATIVE_INFINITY;
-        let maxY = Number.NEGATIVE_INFINITY;
-        let maxZ = Number.NEGATIVE_INFINITY;
-        const source = bsp.models[i].faces[j].buffer;
-        for (let vertex = 0; vertex < source.length; vertex += 7) {
-          minX = Math.min(minX, source[vertex]);
-          minY = Math.min(minY, source[vertex + 1]);
-          minZ = Math.min(minZ, source[vertex + 2]);
-          maxX = Math.max(maxX, source[vertex]);
-          maxY = Math.max(maxY, source[vertex + 1]);
-          maxZ = Math.max(maxZ, source[vertex + 2]);
-        }
-        faceInfo.center = [(minX + maxX) * 0.5, (minY + maxY) * 0.5, (minZ + maxZ) * 0.5];
-        faceInfo.radius = Math.hypot(maxX - minX, maxY - minY, maxZ - minZ) * 0.5;
         for (let k = 0; k < model.faces[j].buffer.length; ++k) {
           sceneInfo.data[currentVertex++] = model.faces[j].buffer[k];
         }
@@ -9502,10 +9475,8 @@ class WorldScene {
         {
           offset: currentVertex,
           length: 4,
-          textureIndex: 0,
+          textureIndex: 0
           // unused
-          center: [0, 0, 0],
-          radius: 0
         }
       ]
     });
@@ -9563,25 +9534,13 @@ class WorldScene {
         faces: model.faces.map((face) => ({
           offset: face.offset,
           length: face.length,
-          textureIndex: face.textureIndex,
-          center: face.center,
-          radius: face.radius
+          textureIndex: face.textureIndex
         }))
       }))
     };
     for (let i = 0; i < sortedSceneInfo.models.length; ++i) {
       const model = sortedSceneInfo.models[i];
-      const batchCellSize = 512;
-      model.faces.sort((a, b) => {
-        const textureOrder = a.textureIndex - b.textureIndex;
-        if (textureOrder !== 0) return textureOrder;
-        if (i !== 0) return 0;
-        for (let axis = 0; axis < 3; axis++) {
-          const cellOrder = Math.floor(a.center[axis] / batchCellSize) - Math.floor(b.center[axis] / batchCellSize);
-          if (cellOrder !== 0) return cellOrder;
-        }
-        return 0;
-      });
+      model.faces.sort((a, b) => a.textureIndex - b.textureIndex);
       for (let j = 0; j < model.faces.length; ++j) {
         const face = model.faces[j];
         const newOffset = currentVertex;
@@ -9595,38 +9554,13 @@ class WorldScene {
       let currentTextureIndex = -1;
       for (let j = 0; j < model.faces.length; ++j) {
         const face = model.faces[j];
-        const existing = newFaces[newFaces.length - 1];
-        const sameCell = existing && (i !== 0 || [0, 1, 2].every(
-          (axis) => Math.floor(existing.center[axis] / batchCellSize) === Math.floor(face.center[axis] / batchCellSize)
-        ));
-        if (face.textureIndex === currentTextureIndex && sameCell) {
-          existing.length += face.length;
-          const dx = face.center[0] - existing.center[0];
-          const dy = face.center[1] - existing.center[1];
-          const dz = face.center[2] - existing.center[2];
-          const distance2 = Math.hypot(dx, dy, dz);
-          if (distance2 + face.radius > existing.radius) {
-            if (distance2 + existing.radius <= face.radius) {
-              existing.center = [...face.center];
-              existing.radius = face.radius;
-            } else if (distance2 > 0) {
-              const radius = (existing.radius + distance2 + face.radius) * 0.5;
-              const move = (radius - existing.radius) / distance2;
-              existing.center = [
-                existing.center[0] + dx * move,
-                existing.center[1] + dy * move,
-                existing.center[2] + dz * move
-              ];
-              existing.radius = radius;
-            }
-          }
+        if (face.textureIndex === currentTextureIndex) {
+          newFaces[newFaces.length - 1].length += face.length;
         } else {
           newFaces.push({
             offset: face.offset,
             length: face.length,
-            textureIndex: face.textureIndex,
-            center: [...face.center],
-            radius: face.radius
+            textureIndex: face.textureIndex
           });
           currentTextureIndex = face.textureIndex;
         }
@@ -9811,7 +9745,7 @@ class WorldScene {
       }
     }
     shader.setOpacity(gl, 1);
-    this.renderWorldSpawn(camera);
+    this.renderWorldSpawn();
     this.renderOpaqueEntities(camera, opaqueEntities);
     if (transparentEntities.length) {
       gl.depthMask(false);
@@ -9819,18 +9753,9 @@ class WorldScene {
       gl.depthMask(true);
     }
   }
-  renderWorldSpawn(camera) {
+  renderWorldSpawn() {
     const model = this.sceneInfo.models[0];
     const gl = this.context.gl;
-    this.worldFacesLastFrame = model.faces.length;
-    this.worldFacesDrawnLastFrame = 0;
-    const [pitch, yaw] = camera.rotation;
-    const cosPitch = Math.cos(pitch);
-    const sinPitch = Math.sin(pitch);
-    const cosYaw = Math.cos(yaw);
-    const sinYaw = Math.sin(yaw);
-    const tanHorizontal = Math.tan(camera.horizontalFov * Math.PI / 360);
-    const tanVertical = Math.tan(camera.fov * 0.5);
     identity(this.modelMatrix);
     this.shader.setModelMatrix(gl, this.modelMatrix);
     this.shader.setLightmapEnabled(gl, true);
@@ -9838,14 +9763,6 @@ class WorldScene {
     this.shader.setRenderColor(gl, [255, 255, 255]);
     for (let j = 0; j < model.faces.length; ++j) {
       const face = model.faces[j];
-      const dx = face.center[0] - camera.position[0];
-      const dy = face.center[1] - camera.position[1];
-      const dz = face.center[2] - camera.position[2];
-      const forward = dx * cosPitch * cosYaw + dy * cosPitch * sinYaw - dz * sinPitch;
-      const right = -dx * sinYaw + dy * cosYaw;
-      const up = dx * sinPitch * cosYaw + dy * sinPitch * sinYaw + dz * cosPitch;
-      if (forward + face.radius < camera.near || forward - face.radius > camera.far || Math.abs(right) > Math.max(0, forward) * tanHorizontal + face.radius || Math.abs(up) > Math.max(0, forward) * tanVertical + face.radius) continue;
-      this.worldFacesDrawnLastFrame++;
       const texture = this.textures[face.textureIndex];
       this.shader.setAlphaTest(gl, texture.name.startsWith("{"));
       gl.bindTexture(gl.TEXTURE_2D, texture.handle);
@@ -30300,7 +30217,7 @@ function MatchAnalysis(props) {
   })();
 }
 delegateEvents(["click"]);
-var _tmpl$ = /* @__PURE__ */ template(`<label class=hlv-open-demo><span>Открыть DEM</span><input type=file accept=.dem,application/octet-stream>`), _tmpl$2 = /* @__PURE__ */ template(`<label class=hlv-spectator-picker><span>Наблюдать за</span><select>`), _tmpl$3 = /* @__PURE__ */ template(`<div class=hlv-admin-stats aria-label="Technical diagnostics">`), _tmpl$4 = /* @__PURE__ */ template(`<span class=hlv-zoom-crosshair aria-hidden=true>`), _tmpl$5 = /* @__PURE__ */ template(`<button type=button aria-label="Увеличить миникарту / Expand minimap">`), _tmpl$6 = /* @__PURE__ */ template(`<div class=hlv-minimap><div class=hlv-minimap-toolbar><button type=button>MAP `), _tmpl$7 = /* @__PURE__ */ template(`<div class=hlv-hud-health><svg aria-label=HP viewBox="0 0 24 24"><path fill=currentColor d="M9 2h6v7h7v6h-7v7H9v-7H2V9h7z"></path></svg><span>`), _tmpl$8 = /* @__PURE__ */ template(`<div class=hlv-hud-armor><svg aria-label=Armor viewBox="0 0 24 24"><path fill=currentColor d="M12 1 3 5v6c0 6 4 10 9 12 5-2 9-6 9-12V5z"></path></svg><span>`), _tmpl$9 = /* @__PURE__ */ template(`<img alt>`), _tmpl$0 = /* @__PURE__ */ template(`<span>`), _tmpl$1 = /* @__PURE__ */ template(`<i>|`), _tmpl$10 = /* @__PURE__ */ template(`<span class=hlv-hud-secondary-ammo><img alt><span>`), _tmpl$11 = /* @__PURE__ */ template(`<div class=hlv-hud-ammo>`), _tmpl$12 = /* @__PURE__ */ template(`<div class=hlv-game-hud aria-label="Game HUD"><div class=hlv-chat aria-label=Chat></div><div class=hlv-vital-row>`), _tmpl$13 = /* @__PURE__ */ template(`<div class=hlv-killfeed aria-label="Kill feed">`), _tmpl$14 = /* @__PURE__ */ template(`<div class=hlv-match-state aria-label="Match state"><div class=hlv-match-timer>:</div><div class=hlv-match-score> : `), _tmpl$15 = /* @__PURE__ */ template(`<div class=hlv-app><div class=hlv-viewport><div class=hlv-title></div><div class=hlv-fps aria-label="Frames per second">FPS </div><button type=button class=hlv-screen>`), _tmpl$16 = /* @__PURE__ */ template(`<option>`), _tmpl$17 = /* @__PURE__ */ template(`<div>Browser: `), _tmpl$18 = /* @__PURE__ */ template(`<div>GPU: `), _tmpl$19 = /* @__PURE__ */ template(`<div>Canvas: <!> × <!> · DPR `), _tmpl$20 = /* @__PURE__ */ template(`<div>FPS <!> · frame <!> ms · update <!> ms`), _tmpl$21 = /* @__PURE__ */ template(`<div>Clear <!> · sky <!> · world <!> · studio <!> ms`), _tmpl$22 = /* @__PURE__ */ template(`<div>Map: <!> · scale `), _tmpl$23 = /* @__PURE__ */ template(`<div>World caches: lighting <!>/4096 (<!> evictions) · glow <!>/4096 (<!> evictions)`), _tmpl$24 = /* @__PURE__ */ template(`<div>Light grid: <!> cells · <!> indexed triangles · <!> large triangles`), _tmpl$25 = /* @__PURE__ */ template(`<div>World faces: <!>/<!> visible batches`), _tmpl$26 = /* @__PURE__ */ template(`<div>Asset load errors: `), _tmpl$27 = /* @__PURE__ */ template(`<div class=hlv-context-menu><div class=hlv-context-title>About this player</div><div class=hlv-context-note>Fixes and improvements by Kv4sMan</div><button type=button>`), _tmpl$28 = /* @__PURE__ */ template(`<div class=hlv-crosshair aria-hidden=true>`), _tmpl$29 = /* @__PURE__ */ template(`<div class=hlv-chat-line>`), _tmpl$30 = /* @__PURE__ */ template(`<div class=hlv-killfeed-entry><span class=hlv-killfeed-killer></span><span class=hlv-killfeed-weapon></span><span class=hlv-killfeed-victim>`);
+var _tmpl$ = /* @__PURE__ */ template(`<label class=hlv-open-demo><span>Открыть DEM</span><input type=file accept=.dem,application/octet-stream>`), _tmpl$2 = /* @__PURE__ */ template(`<label class=hlv-spectator-picker><span>Наблюдать за</span><select>`), _tmpl$3 = /* @__PURE__ */ template(`<div class=hlv-admin-stats aria-label="Technical diagnostics">`), _tmpl$4 = /* @__PURE__ */ template(`<span class=hlv-zoom-crosshair aria-hidden=true>`), _tmpl$5 = /* @__PURE__ */ template(`<button type=button aria-label="Увеличить миникарту / Expand minimap">`), _tmpl$6 = /* @__PURE__ */ template(`<div class=hlv-minimap><div class=hlv-minimap-toolbar><button type=button>MAP `), _tmpl$7 = /* @__PURE__ */ template(`<div class=hlv-hud-health><svg aria-label=HP viewBox="0 0 24 24"><path fill=currentColor d="M9 2h6v7h7v6h-7v7H9v-7H2V9h7z"></path></svg><span>`), _tmpl$8 = /* @__PURE__ */ template(`<div class=hlv-hud-armor><svg aria-label=Armor viewBox="0 0 24 24"><path fill=currentColor d="M12 1 3 5v6c0 6 4 10 9 12 5-2 9-6 9-12V5z"></path></svg><span>`), _tmpl$9 = /* @__PURE__ */ template(`<img alt>`), _tmpl$0 = /* @__PURE__ */ template(`<span>`), _tmpl$1 = /* @__PURE__ */ template(`<i>|`), _tmpl$10 = /* @__PURE__ */ template(`<span class=hlv-hud-secondary-ammo><img alt><span>`), _tmpl$11 = /* @__PURE__ */ template(`<div class=hlv-hud-ammo>`), _tmpl$12 = /* @__PURE__ */ template(`<div class=hlv-game-hud aria-label="Game HUD"><div class=hlv-chat aria-label=Chat></div><div class=hlv-vital-row>`), _tmpl$13 = /* @__PURE__ */ template(`<div class=hlv-killfeed aria-label="Kill feed">`), _tmpl$14 = /* @__PURE__ */ template(`<div class=hlv-match-state aria-label="Match state"><div class=hlv-match-timer>:</div><div class=hlv-match-score> : `), _tmpl$15 = /* @__PURE__ */ template(`<div class=hlv-app><div class=hlv-viewport><div class=hlv-title></div><div class=hlv-fps aria-label="Frames per second">FPS </div><button type=button class=hlv-screen>`), _tmpl$16 = /* @__PURE__ */ template(`<option>`), _tmpl$17 = /* @__PURE__ */ template(`<div>Browser: `), _tmpl$18 = /* @__PURE__ */ template(`<div>GPU: `), _tmpl$19 = /* @__PURE__ */ template(`<div>Canvas: <!> × <!> · DPR `), _tmpl$20 = /* @__PURE__ */ template(`<div>FPS <!> · frame <!> ms · update <!> ms`), _tmpl$21 = /* @__PURE__ */ template(`<div>Clear <!> · sky <!> · world <!> · studio <!> ms`), _tmpl$22 = /* @__PURE__ */ template(`<div>Map: <!> · scale `), _tmpl$23 = /* @__PURE__ */ template(`<div>World caches: lighting <!>/4096 (<!> evictions) · glow <!>/4096 (<!> evictions)`), _tmpl$24 = /* @__PURE__ */ template(`<div>Light grid: <!> cells · <!> indexed triangles · <!> large triangles`), _tmpl$25 = /* @__PURE__ */ template(`<div>Asset load errors: `), _tmpl$26 = /* @__PURE__ */ template(`<div class=hlv-context-menu><div class=hlv-context-title>About this player</div><div class=hlv-context-note>Fixes and improvements by Kv4sMan</div><button type=button>`), _tmpl$27 = /* @__PURE__ */ template(`<div class=hlv-crosshair aria-hidden=true>`), _tmpl$28 = /* @__PURE__ */ template(`<div class=hlv-chat-line>`), _tmpl$29 = /* @__PURE__ */ template(`<div class=hlv-killfeed-entry><span class=hlv-killfeed-killer></span><span class=hlv-killfeed-weapon></span><span class=hlv-killfeed-victim>`);
 function App(props) {
   let screen2 = null;
   let fadeOut = void 0;
@@ -30725,7 +30642,6 @@ function App(props) {
               const stats = props.game.renderStats;
               const canvas = props.game.getCanvas();
               const caches = props.game.worldScene.getCacheDiagnostics();
-              const visibility = props.game.worldScene.getVisibilityDiagnostics();
               const loader = props.game.loader;
               const loadItems = [...loader.map ? [loader.map] : [], ...loader.skies, ...loader.wads, ...loader.sounds, ...Object.values(loader.sprites), ...Object.values(loader.models)];
               const failedAssets = loadItems.filter((item) => item.isError()).map((item) => `${item.type}: ${item.name}`);
@@ -30783,19 +30699,13 @@ function App(props) {
                 insert(_el$84, () => caches.largeLightingTriangles, _el$91);
                 return _el$84;
               })(), (() => {
-                var _el$92 = _tmpl$25(), _el$93 = _el$92.firstChild, _el$96 = _el$93.nextSibling, _el$94 = _el$96.nextSibling, _el$97 = _el$94.nextSibling;
-                _el$97.nextSibling;
-                insert(_el$92, () => visibility.worldFacesDrawn, _el$96);
-                insert(_el$92, () => visibility.worldFaces, _el$97);
-                return _el$92;
-              })(), (() => {
-                var _el$98 = _tmpl$26();
-                _el$98.firstChild;
-                insert(_el$98, (() => {
+                var _el$92 = _tmpl$25();
+                _el$92.firstChild;
+                insert(_el$92, (() => {
                   var _c$2 = memo(() => !!failedAssets.length);
                   return () => _c$2() ? failedAssets.join(", ") : "none reported";
                 })(), null);
-                return _el$98;
+                return _el$92;
               })()];
             })();
           })());
@@ -30807,23 +30717,23 @@ function App(props) {
           return contextMenu();
         },
         children: (position2) => (() => {
-          var _el$100 = _tmpl$27(), _el$101 = _el$100.firstChild, _el$102 = _el$101.nextSibling, _el$103 = _el$102.nextSibling;
-          _el$100.$$click = (e) => e.stopPropagation();
-          _el$103.$$click = () => {
+          var _el$94 = _tmpl$26(), _el$95 = _el$94.firstChild, _el$96 = _el$95.nextSibling, _el$97 = _el$96.nextSibling;
+          _el$94.$$click = (e) => e.stopPropagation();
+          _el$97.$$click = () => {
             setShowAdminStats(!showAdminStats());
             setContextMenu(null);
           };
-          insert(_el$103, () => showAdminStats() ? "Hide diagnostics" : "Admin diagnostics");
+          insert(_el$97, () => showAdminStats() ? "Hide diagnostics" : "Admin diagnostics");
           createRenderEffect((_p$) => {
             var _v$12 = `${position2().x}px`, _v$13 = `${position2().y}px`;
-            _v$12 !== _p$.e && setStyleProperty(_el$100, "left", _p$.e = _v$12);
-            _v$13 !== _p$.t && setStyleProperty(_el$100, "top", _p$.t = _v$13);
+            _v$12 !== _p$.e && setStyleProperty(_el$94, "left", _p$.e = _v$12);
+            _v$13 !== _p$.t && setStyleProperty(_el$94, "top", _p$.t = _v$13);
             return _p$;
           }, {
             e: void 0,
             t: void 0
           });
-          return _el$100;
+          return _el$94;
         })()
       }), _el$11);
       insert(_el$2, createComponent(Loading, {
@@ -30849,7 +30759,7 @@ function App(props) {
               return memo(() => !!zoomed())() && props.game.hudSprites["sprites/crosshairs.spr"];
             },
             get fallback() {
-              return _tmpl$28();
+              return _tmpl$27();
             },
             get children() {
               var _el$12 = _tmpl$4();
@@ -30931,9 +30841,9 @@ function App(props) {
                 return gameState.chat;
               },
               children: (entry) => (() => {
-                var _el$105 = _tmpl$29();
-                insert(_el$105, () => entry.text);
-                return _el$105;
+                var _el$99 = _tmpl$28();
+                insert(_el$99, () => entry.text);
+                return _el$99;
               })()
             }));
             insert(_el$20, createComponent(Show, {
@@ -31024,18 +30934,18 @@ function App(props) {
               children: (entry) => {
                 const icon = getDeathIconRect(entry.weapon);
                 return (() => {
-                  var _el$106 = _tmpl$30(), _el$107 = _el$106.firstChild, _el$108 = _el$107.nextSibling, _el$109 = _el$108.nextSibling;
-                  insert(_el$107, () => entry.killer);
-                  insert(_el$109, () => entry.victim);
+                  var _el$100 = _tmpl$29(), _el$101 = _el$100.firstChild, _el$102 = _el$101.nextSibling, _el$103 = _el$102.nextSibling;
+                  insert(_el$101, () => entry.killer);
+                  insert(_el$103, () => entry.victim);
                   createRenderEffect((_p$) => {
                     var _v$14 = entry.killerColor, _v$15 = !!entry.headshot, _v$16 = `${icon[2]}px`, _v$17 = `url("${props.game.hudSprites["sprites/320hud1.spr"] || ""}")`, _v$18 = `-${icon[0]}px -${icon[1]}px`, _v$19 = entry.weapon, _v$20 = entry.victimColor;
-                    _v$14 !== _p$.e && setStyleProperty(_el$107, "color", _p$.e = _v$14);
-                    _v$15 !== _p$.t && _el$108.classList.toggle("is-headshot", _p$.t = _v$15);
-                    _v$16 !== _p$.a && setStyleProperty(_el$108, "width", _p$.a = _v$16);
-                    _v$17 !== _p$.o && setStyleProperty(_el$108, "background-image", _p$.o = _v$17);
-                    _v$18 !== _p$.i && setStyleProperty(_el$108, "background-position", _p$.i = _v$18);
-                    _v$19 !== _p$.n && setAttribute(_el$108, "title", _p$.n = _v$19);
-                    _v$20 !== _p$.s && setStyleProperty(_el$109, "color", _p$.s = _v$20);
+                    _v$14 !== _p$.e && setStyleProperty(_el$101, "color", _p$.e = _v$14);
+                    _v$15 !== _p$.t && _el$102.classList.toggle("is-headshot", _p$.t = _v$15);
+                    _v$16 !== _p$.a && setStyleProperty(_el$102, "width", _p$.a = _v$16);
+                    _v$17 !== _p$.o && setStyleProperty(_el$102, "background-image", _p$.o = _v$17);
+                    _v$18 !== _p$.i && setStyleProperty(_el$102, "background-position", _p$.i = _v$18);
+                    _v$19 !== _p$.n && setAttribute(_el$102, "title", _p$.n = _v$19);
+                    _v$20 !== _p$.s && setStyleProperty(_el$103, "color", _p$.s = _v$20);
                     return _p$;
                   }, {
                     e: void 0,
@@ -31046,7 +30956,7 @@ function App(props) {
                     n: void 0,
                     s: void 0
                   });
-                  return _el$106;
+                  return _el$100;
                 })();
               }
             }));

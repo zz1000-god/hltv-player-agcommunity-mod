@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         HLTV Player Mod for AG Community
 // @namespace    https://github.com/zz1000-god/hltv-player-agcommunity-mod
-// @version      1.0.7
+// @version      1.0.8
 // @updateURL    https://raw.githubusercontent.com/zz1000-god/hltv-player-agcommunity-mod/main/hltv-player-agcommunity-mod.user.js
 // @downloadURL  https://raw.githubusercontent.com/zz1000-god/hltv-player-agcommunity-mod/main/hltv-player-agcommunity-mod.user.js
 // @description  Loads the Kv4sMan HLTV player fixes, camera modes, FPS counter, and admin diagnostics.
@@ -15,20 +15,19 @@
 (() => {
   'use strict';
 
-  const release = 'https://cdn.jsdelivr.net/gh/zz1000-god/hltv-player-agcommunity-mod@v1.0.7';
-  const originalPlayerModule = '/demo-viewer/hlviewer.js?v=agvitals-ammo-v4';
+  // Keep all other AG Community routes untouched. Install the import map only
+  // when a match page is loaded as a document; the site uses client-side routes.
+  if (!/\/matches\/[^/]+/.test(location.pathname)) return;
 
-  // Keep this lightweight mapping available before the site's lazy player import.
+  const release = 'https://cdn.jsdelivr.net/gh/zz1000-god/hltv-player-agcommunity-mod@v1.0.8';
+  const originalPlayerModule = '/demo-viewer/hlviewer.js?v=agvitals-ammo-v4';
   const importMap = document.createElement('script');
   importMap.type = 'importmap';
   importMap.textContent = JSON.stringify({
-    imports: {
-      [originalPlayerModule]: `${release}/hlviewer.js`
-    }
+    imports: { [originalPlayerModule]: `${release}/hlviewer.js` }
   });
   (document.head || document.documentElement).prepend(importMap);
 
-  // Do not make ordinary AG Community pages wait for the player's stylesheet.
   const addStylesheetWhenPlayerExists = () => {
     if (!document.querySelector('.hlv-app')) return false;
     if (!document.querySelector('link[data-hltv-player-mod]')) {

@@ -8,16 +8,18 @@ Tampermonkey distribution of the modified HLTV demo viewer by Kv4sMan.
 - Lock Chase Cam and Free Chase Cam
 - FOV setting with a default of 110
 - FPS display in fullscreen and an optional Admin diagnostics panel
-- Rendering optimizations: bounded caches, spatially indexed light sampling, view-frustum culling of world batches, reduced per-frame DOM reads and allocations
+- Rendering optimizations: bounded caches, spatially indexed light sampling, reduced per-frame DOM reads and allocations
 
 ## Install
 
 1. Install Tampermonkey in Firefox, Edge, or Chrome.
 2. Open this link and confirm installation:
    https://raw.githubusercontent.com/zz1000-god/hltv-player-agcommunity-mod/main/hltv-player-agcommunity-mod.user.js
-3. Open a demo page on `agcommunity.ru` and reload it.
+3. Open or reload a match page on `agcommunity.ru`.
 
-The userscript redirects the site's dynamic player module to the matching release on jsDelivr. It loads the stylesheet only after the player appears, so normal site pages do not wait on the player CDN. The current import-map key targets `/demo-viewer/hlviewer.js?v=agvitals-ammo-v4`. If the site changes this versioned URL, update `originalPlayerModule` in the userscript.
+The userscript changes only `/matches/...` pages so it cannot affect loading on the rest of the site. If you navigate to a match through the site's client-side routing and the mod does not appear, reload that match page once. The stylesheet is requested only after the player appears.
+
+The import-map key currently targets `/demo-viewer/hlviewer.js?v=agvitals-ammo-v4`. If the site changes this versioned URL, update `originalPlayerModule` in the userscript.
 
 ## Update the player build
 
@@ -27,6 +29,4 @@ Build from `hlviewer-src` with `npm run build`, then replace `hlviewer.js` and `
 
 The browser must support import maps and allow Tampermonkey to inject the import map at document start. The player module is served by jsDelivr with JavaScript MIME type and cross-origin access.
 
-Admin diagnostics are hidden by default. Right-click the player and choose **Admin diagnostics** to inspect browser/GPU/frame timing, cache pressure, visible world batches, and failed asset loads.
-
-
+Admin diagnostics are hidden by default. Right-click the player and choose **Admin diagnostics** to inspect browser/GPU/frame timing, cache pressure, and failed asset loads.
