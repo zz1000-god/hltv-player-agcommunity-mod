@@ -3760,6 +3760,25 @@ function clone$1(a) {
   out[15] = a[15];
   return out;
 }
+function copy(out, a) {
+  out[0] = a[0];
+  out[1] = a[1];
+  out[2] = a[2];
+  out[3] = a[3];
+  out[4] = a[4];
+  out[5] = a[5];
+  out[6] = a[6];
+  out[7] = a[7];
+  out[8] = a[8];
+  out[9] = a[9];
+  out[10] = a[10];
+  out[11] = a[11];
+  out[12] = a[12];
+  out[13] = a[13];
+  out[14] = a[14];
+  out[15] = a[15];
+  return out;
+}
 function identity(out) {
   out[0] = 1;
   out[1] = 0;
@@ -6739,10 +6758,25 @@ const updateGame = (game, state, dt) => {
     Number(observedEntity["velocity[1]"]) || 0,
     Number(observedEntity["velocity[2]"]) || 0
   ] : [0, 0, 0];
+  const cycleBob = game.followsPlayer && observedEntity ? (() => {
+    let speed = Math.hypot(observedVelocity[0], observedVelocity[1]);
+    const previousEntity = game.presentation.entities.get(viewEntity);
+    const previousOrigin = previousEntity?.networkOrigin;
+    const previousTime = previousEntity?.gaitTime;
+    const timeDelta = previousTime === void 0 ? 0 : game.player.currentTime - previousTime;
+    if (speed < 5 && previousOrigin && timeDelta > 1e-3 && timeDelta < 0.25) {
+      const currentX = Number(observedEntity["origin[0]"]) || 0;
+      const currentY = Number(observedEntity["origin[1]"]) || 0;
+      speed = Math.hypot(currentX - previousOrigin[0], currentY - previousOrigin[1]) / timeDelta;
+    }
+    const phase = (game.player.currentTime % 0.6 + 0.6) % 0.6 / 0.6;
+    const cycle = phase < 0.5 ? Math.PI * phase / 0.5 : Math.PI + Math.PI * (phase - 0.5) / 0.5;
+    return speed > 0 ? Math.max(-7, Math.min(4, speed * 0.02 * (0.3 + 0.7 * Math.sin(cycle)))) : 0;
+  })() : 0;
   const cameraTarget = observedEntity ? [
     (Number(observedEntity["origin[0]"]) || 0) + observedVelocity[0] * entitySnapshotAge,
     (Number(observedEntity["origin[1]"]) || 0) + observedVelocity[1] * entitySnapshotAge,
-    (Number(observedEntity["origin[2]"]) || 0) + observedVelocity[2] * entitySnapshotAge + (Number(observedEntity.health) === 0 || state.vitals?.[viewEntity]?.health === 0 ? -8 : Number(observedEntity.usehull) === 1 ? 12 : 28)
+    (Number(observedEntity["origin[2]"]) || 0) + observedVelocity[2] * entitySnapshotAge + (Number(observedEntity.health) === 0 || state.vitals?.[viewEntity]?.health === 0 ? -8 : Number(observedEntity.usehull) === 1 ? 12 : 28) + cycleBob
   ] : state.cameraPos;
   const cameraRotationTarget = observedEntity ? [
     // GoldSrc normalizes player entity angles, then multiplies the network
@@ -7134,12 +7168,7 @@ const updateGame = (game, state, dt) => {
     );
   }
   if (game.followsPlayer && viewModelResource && resolvedFov >= 60) {
-    const velocityX = Number(observedEntity?.["velocity[0]"]) || 0;
-    const velocityY = Number(observedEntity?.["velocity[1]"]) || 0;
-    const speed = Math.hypot(velocityX, velocityY);
-    const bobPhase = (game.player.currentTime % 0.6 + 0.6) % 0.6 / 0.6;
-    const bobWave = bobPhase < 0.5 ? Math.PI * bobPhase / 0.5 : Math.PI + Math.PI * (bobPhase - 0.5) / 0.5;
-    const bob = speed > 0 ? Math.max(-7, Math.min(4, speed * 0.02 * (0.3 + 0.7 * Math.sin(bobWave)))) : 0;
+    const bob = game.view.values.viewModelBob ? cycleBob : 0;
     const weaponSequence = Number(client.weaponanim) || 0;
     const animationTime = Math.max(0, game.player.currentTime - state.weaponAnimStartTime);
     let animationTransition = previousViewModelEntity?.animationTransition;
@@ -10821,14 +10850,18 @@ class StudioScene {
     this.shader.bindVertexLayout(gl);
     identity(this.modelMatrix);
     const bob = Number(entity.bob) || 0;
-    translate(this.modelMatrix, this.modelMatrix, fromValues$2(0, 1 + bob, 0));
+    translate(this.modelMatrix, this.modelMatrix, fromValues$2(0, 1, -bob * 0.4));
     rotateX(this.modelMatrix, this.modelMatrix, -Math.PI / 2);
     rotateZ(this.modelMatrix, this.modelMatrix, Math.PI / 2);
     rotateY(this.modelMatrix, this.modelMatrix, -bob * 0.5 * Math.PI / 180);
     rotateZ(this.modelMatrix, this.modelMatrix, -bob * Math.PI / 180);
     rotateX(this.modelMatrix, this.modelMatrix, -bob * 0.3 * Math.PI / 180);
-    const viewModelFov = Math.max(60, Math.min(140, Number(entity.fov) || 110));
-    perspective(this.viewModelProjection, viewModelFov * Math.PI / 180, camera.aspect, 1, 4096);
+    const viewModelFov = Number(entity.fov) || 0;
+    if (viewModelFov > 0) {
+      perspective(this.viewModelProjection, Math.max(60, Math.min(140, viewModelFov)) * Math.PI / 180, camera.aspect, 1, 4096);
+    } else {
+      copy(this.viewModelProjection, camera.projectionMatrix);
+    }
     this.shader.setMatrices(gl, this.modelMatrix, create$4(), this.viewModelProjection);
     const body = Math.max(0, Math.trunc(entity.body || 0));
     for (let bodyPartIndex = 0; bodyPartIndex < gpuModel.bodyParts.length; ++bodyPartIndex) {
@@ -10900,9 +10933,13 @@ class LightingSettings {
 }
 const VIEW_DEFAULTS = {
   fov: 110,
-  viewModelFov: 110
+  // GoldSrc uses the world projection for the viewmodel unless an explicit
+  // cl_viewmodel_fov override is enabled.
+  viewModelFov: 0,
+  viewModelBob: true
 };
-const STORAGE_KEY = "hlviewer.view.v1";
+const STORAGE_KEY = "hlviewer.view.v2";
+const LEGACY_STORAGE_KEY = "hlviewer.view.v1";
 class ViewSettings {
   constructor() {
     this.values = this.load();
@@ -10912,7 +10949,8 @@ class ViewSettings {
     const viewModelFov = Number(values.viewModelFov ?? this.values.viewModelFov);
     this.values = {
       fov: Number.isFinite(fov) ? Math.min(130, Math.max(60, fov)) : VIEW_DEFAULTS.fov,
-      viewModelFov: Number.isFinite(viewModelFov) ? Math.min(140, Math.max(60, viewModelFov)) : VIEW_DEFAULTS.viewModelFov
+      viewModelFov: Number.isFinite(viewModelFov) ? Math.min(140, Math.max(0, viewModelFov)) : VIEW_DEFAULTS.viewModelFov,
+      viewModelBob: typeof values.viewModelBob === "boolean" ? values.viewModelBob : this.values.viewModelBob
     };
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(this.values));
@@ -10921,7 +10959,8 @@ class ViewSettings {
   }
   load() {
     try {
-      const value = localStorage.getItem(STORAGE_KEY);
+      const current = localStorage.getItem(STORAGE_KEY);
+      const value = current || localStorage.getItem(LEGACY_STORAGE_KEY);
       if (value) {
         const parsed = JSON.parse(value);
         const fov = Number(parsed.fov);
@@ -10929,7 +10968,11 @@ class ViewSettings {
         if (Number.isFinite(fov)) {
           return {
             fov: Math.min(130, Math.max(60, fov)),
-            viewModelFov: Number.isFinite(viewModelFov) ? Math.min(140, Math.max(60, viewModelFov)) : VIEW_DEFAULTS.viewModelFov
+            viewModelFov: Number.isFinite(viewModelFov) ? Math.min(140, Math.max(
+              0,
+              !current && viewModelFov === 110 ? 0 : viewModelFov
+            )) : VIEW_DEFAULTS.viewModelFov,
+            viewModelBob: typeof parsed.viewModelBob === "boolean" ? parsed.viewModelBob : VIEW_DEFAULTS.viewModelBob
           };
         }
       }
@@ -11000,9 +11043,16 @@ class Game {
     this.renderOpponentEntities = [];
     this.sampleLightingForStudio = (position2) => this.worldScene.sampleLighting(position2);
     this.canvasResizeObserver = null;
+    this.canvasIntersectionObserver = null;
+    this.pageVisible = !document.hidden && document.hasFocus();
+    this.canvasVisible = true;
     this.observedCanvasParent = null;
     this.canvasCssWidth = 0;
     this.canvasCssHeight = 0;
+    this.requestDraw = () => {
+      if (this.destroyed || this.renderSuspended || !this.pageVisible || !this.canvasVisible || this.animationFrame) return;
+      this.animationFrame = requestAnimationFrame(this.draw);
+    };
     this.onLoadAll = (loader) => {
       if (loader.replay?.data && loader.map?.data) {
         this.changeReplay(loader.replay.data);
@@ -11096,7 +11146,7 @@ class Game {
     };
     this.draw = () => {
       if (this.destroyed) return;
-      this.animationFrame = requestAnimationFrame(this.draw);
+      this.animationFrame = 0;
       if (this.renderSuspended) {
         this.lastTime = now() / 1e3;
         return;
@@ -11104,6 +11154,8 @@ class Game {
       const started = performance.now();
       this.renderFrame();
       this.renderTimeMs = performance.now() - started;
+      const needsContinuousFrames = this.mode === 0 || this.player.isPlaying && !this.player.isPaused || this.pointerLocked;
+      if (needsContinuousFrames) this.requestDraw();
     };
     this.onTouchStart = (e) => {
       if (e.target !== this.canvas || this.mode !== 0 && this.player.cameraMode !== "free-chase") return;
@@ -11152,21 +11204,9 @@ class Game {
       }
       return true;
     };
-    this.onVisibilityChange = () => {
-      if (document.hidden) {
-        if (this.isPaused) {
-          return;
-        }
-        this.pauseTime = now() / 1e3;
-        this.isPaused = true;
-      } else {
-        if (!this.isPaused) {
-          return;
-        }
-        this.lastTime = now() / 1e3 - this.pauseTime + this.lastTime;
-        this.isPaused = false;
-      }
-    };
+    this.onVisibilityChange = () => this.setPageActive(!document.hidden && document.hasFocus());
+    this.onWindowBlur = () => this.setPageActive(false);
+    this.onWindowFocus = () => this.setPageActive(!document.hidden);
     this.sounds = [];
     this.soundSystem = new SoundSystem();
     this.config = params.config;
@@ -11187,8 +11227,19 @@ class Game {
     document.addEventListener("mousemove", this.onMouseMove, false);
     window.addEventListener("keydown", this.keyDown);
     window.addEventListener("keyup", this.keyUp);
-    window.addEventListener("visibilitychange", this.onVisibilityChange);
+    document.addEventListener("visibilitychange", this.onVisibilityChange);
+    window.addEventListener("blur", this.onWindowBlur);
+    window.addEventListener("focus", this.onWindowFocus);
     this.canvas = params.canvas;
+    if (typeof IntersectionObserver !== "undefined") {
+      this.canvasIntersectionObserver = new IntersectionObserver((entries) => {
+        const entry = entries[entries.length - 1];
+        if (!entry) return;
+        this.canvasVisible = entry.isIntersecting && entry.intersectionRatio > 0;
+        this.updateRenderSuspension();
+      });
+      this.canvasIntersectionObserver.observe(this.canvas);
+    }
     this.camera = Camera.init(this.canvas.width / this.canvas.height);
     this.camera.setHorizontalFov(this.view.values.fov);
     this.context = params.context;
@@ -11199,6 +11250,12 @@ class Game {
     this.mode = 0;
     this.player = new ReplayPlayer(this);
     this.events = createNanoEvents();
+    this.player.events.on("play", this.requestDraw);
+    this.player.events.on("pause", this.requestDraw);
+    this.player.events.on("seek", this.requestDraw);
+    this.player.events.on("stop", this.requestDraw);
+    this.player.events.on("cameramodechange", this.requestDraw);
+    this.events.on("modechange", this.requestDraw);
     this.mapName = "";
   }
   static init(config) {
@@ -11267,6 +11324,15 @@ class Game {
   }
   getCanvas() {
     return this.canvas;
+  }
+  updateRenderSuspension() {
+    this.renderSuspended = !this.pageVisible || !this.canvasVisible;
+    if (this.renderSuspended) {
+      if (this.animationFrame) cancelAnimationFrame(this.animationFrame);
+      this.animationFrame = 0;
+    } else {
+      this.requestDraw();
+    }
   }
   load(name) {
     this.events.emit("loadstart");
@@ -11370,6 +11436,7 @@ class Game {
             if (!size) return;
             this.canvasCssWidth = Math.max(1, Math.round(size.width));
             this.canvasCssHeight = Math.max(1, Math.round(size.height));
+            this.requestDraw();
           });
           this.canvasResizeObserver.observe(parent);
         }
@@ -11483,6 +11550,7 @@ class Game {
     if (this.destroyed) return;
     this.destroyed = true;
     if (this.animationFrame) cancelAnimationFrame(this.animationFrame);
+    this.canvasIntersectionObserver?.disconnect();
     this.canvasResizeObserver?.disconnect();
     this.canvasResizeObserver = null;
     this.observedCanvasParent = null;
@@ -11497,7 +11565,9 @@ class Game {
     document.removeEventListener("mousemove", this.onMouseMove, false);
     window.removeEventListener("keydown", this.keyDown);
     window.removeEventListener("keyup", this.keyUp);
-    window.removeEventListener("visibilitychange", this.onVisibilityChange);
+    document.removeEventListener("visibilitychange", this.onVisibilityChange);
+    window.removeEventListener("blur", this.onWindowBlur);
+    window.removeEventListener("focus", this.onWindowFocus);
     this.canvas.remove();
   }
   update(dt) {
@@ -11561,6 +11631,17 @@ class Game {
     touch.delta[0] = 0;
     touch.delta[1] = 0;
     this.events.emit("postupdate", this);
+  }
+  setPageActive(active) {
+    this.pageVisible = active && !document.hidden;
+    if (!this.pageVisible && !this.isPaused) {
+      this.pauseTime = now() / 1e3;
+      this.isPaused = true;
+    } else if (this.pageVisible && this.isPaused) {
+      this.lastTime = now() / 1e3 - this.pauseTime + this.lastTime;
+      this.isPaused = false;
+    }
+    this.updateRenderSuspension();
   }
 }
 class Config {
@@ -23546,9 +23627,9 @@ class Writer {
       newLength *= 2;
     }
     if (newLength !== this.trackedWrites.byteLength) {
-      const copy = new Uint8Array(newLength);
-      copy.set(this.trackedWrites, 0);
-      this.trackedWrites = copy;
+      const copy2 = new Uint8Array(newLength);
+      copy2.set(this.trackedWrites, 0);
+      this.trackedWrites = copy2;
     }
     this.trackedWrites.set(data, pos - this.trackedStart);
     this.trackedEnd = Math.max(this.trackedEnd, pos + data.byteLength);
@@ -28251,7 +28332,7 @@ const GameStateContext = createContext({
 function useGameState() {
   return useContext(GameStateContext);
 }
-var _tmpl$$h = /* @__PURE__ */ template(`<div class=hlv-settings><button type=button class=hlv-button><svg xmlns=http://www.w3.org/2000/svg width=24 height=24 viewBox="0 0 24 24"fill=none stroke=currentColor stroke-width=2 stroke-linecap=round stroke-linejoin=round><title>Toggle</title><path stroke=none d="M0 0h24v24H0z"fill=none></path><path d="M10.325 4.317c.426 -1.756 2.924 -1.756 3.35 0a1.724 1.724 0 0 0 2.573 1.066c1.543 -.94 3.31 .826 2.37 2.37a1.724 1.724 0 0 0 1.065 2.572c1.756 .426 1.756 2.924 0 3.35a1.724 1.724 0 0 0 -1.066 2.573c.94 1.543 -.826 3.31 -2.37 2.37a1.724 1.724 0 0 0 -2.572 1.065c-.426 1.756 -2.924 1.756 -3.35 0a1.724 1.724 0 0 0 -2.573 -1.066c-1.543 .94 -3.31 -.826 -2.37 -2.37a1.724 1.724 0 0 0 -1.065 -2.572c-1.756 -.426 -1.756 -2.924 0 -3.35a1.724 1.724 0 0 0 1.066 -2.573c-.94 -1.543 .826 -3.31 2.37 -2.37c1 .608 2.296 .07 2.572 -1.065z"></path><path d="M9 12a3 3 0 1 0 6 0a3 3 0 0 0 -6 0"></path></svg></button><div class=hlv-settings-menu><span class=hlv-settings-menu-title>Mode</span><button type=button class=hlv-settings-menu-item>Free Move</button><span class="hlv-settings-menu-title hlv-settings-lighting-title">View</span><label class=hlv-settings-check><input type=checkbox>Wallhack</label><label class=hlv-settings-slider><span><code>default_fov</code><output>°</output></span><input type=range min=60 max=130 step=1></label><label class=hlv-settings-slider><span><code>viewmodel_fov</code><output>°</output></span><input type=range min=60 max=140 step=1></label><span class="hlv-settings-menu-title hlv-settings-lighting-title">Lighting (Xash)</span><label class=hlv-settings-slider><span><code>v_gamma</code><output></output></span><input type=range min=1.8 max=3 step=0.05></label><label class=hlv-settings-slider><span><code>v_brightness</code><output></output></span><input type=range min=0 max=3 step=0.05></label><label class=hlv-settings-slider><span><code>v_texgamma</code><output></output></span><input type=range min=1.8 max=3 step=0.05></label><label class=hlv-settings-slider><span><code>v_lightgamma</code><output></output></span><input type=range min=1.8 max=3 step=0.05></label><label class=hlv-settings-slider><span><code>v_direct</code><output></output></span><input type=range min=0 max=1 step=0.05></label><label class=hlv-settings-check><input type=checkbox><code>gl_overbright</code></label><button type=button class=hlv-settings-reset>Xash defaults`), _tmpl$2$5 = /* @__PURE__ */ template(`<button type=button class=hlv-settings-menu-item>Replay`), _tmpl$3$4 = /* @__PURE__ */ template(`<span>`), _tmpl$4$3 = /* @__PURE__ */ template(`<span class=hlv-settings-menu-title>Camera`), _tmpl$5$3 = /* @__PURE__ */ template(`<button type=button class=hlv-settings-menu-item>`);
+var _tmpl$$h = /* @__PURE__ */ template(`<div class=hlv-settings><button type=button class=hlv-button><svg xmlns=http://www.w3.org/2000/svg width=24 height=24 viewBox="0 0 24 24"fill=none stroke=currentColor stroke-width=2 stroke-linecap=round stroke-linejoin=round><title>Toggle</title><path stroke=none d="M0 0h24v24H0z"fill=none></path><path d="M10.325 4.317c.426 -1.756 2.924 -1.756 3.35 0a1.724 1.724 0 0 0 2.573 1.066c1.543 -.94 3.31 .826 2.37 2.37a1.724 1.724 0 0 0 1.065 2.572c1.756 .426 1.756 2.924 0 3.35a1.724 1.724 0 0 0 -1.066 2.573c.94 1.543 -.826 3.31 -2.37 2.37a1.724 1.724 0 0 0 -2.572 1.065c-.426 1.756 -2.924 1.756 -3.35 0a1.724 1.724 0 0 0 -2.573 -1.066c-1.543 .94 -3.31 -.826 -2.37 -2.37a1.724 1.724 0 0 0 -1.065 -2.572c-1.756 -.426 -1.756 -2.924 0 -3.35a1.724 1.724 0 0 0 1.066 -2.573c-.94 -1.543 .826 -3.31 2.37 -2.37c1 .608 2.296 .07 2.572 -1.065z"></path><path d="M9 12a3 3 0 1 0 6 0a3 3 0 0 0 -6 0"></path></svg></button><div class=hlv-settings-menu><span class="hlv-settings-menu-title hlv-settings-lighting-title">View</span><label class=hlv-settings-check><input type=checkbox>Wallhack</label><label class=hlv-settings-slider><span><code>default_fov</code><output>°</output></span><input type=range min=60 max=130 step=1></label><label class=hlv-settings-slider><span><code>viewmodel_fov</code><output></output></span><input type=range min=0 max=140 step=1></label><label class=hlv-settings-check><input type=checkbox>Weapon bob</label><span class="hlv-settings-menu-title hlv-settings-lighting-title">Lighting (Xash)</span><label class=hlv-settings-slider><span><code>v_gamma</code><output></output></span><input type=range min=1.8 max=3 step=0.05></label><label class=hlv-settings-slider><span><code>v_brightness</code><output></output></span><input type=range min=0 max=3 step=0.05></label><label class=hlv-settings-slider><span><code>v_texgamma</code><output></output></span><input type=range min=1.8 max=3 step=0.05></label><label class=hlv-settings-slider><span><code>v_lightgamma</code><output></output></span><input type=range min=1.8 max=3 step=0.05></label><label class=hlv-settings-slider><span><code>v_direct</code><output></output></span><input type=range min=0 max=1 step=0.05></label><label class=hlv-settings-check><input type=checkbox><code>gl_overbright</code></label><button type=button class=hlv-settings-reset>Xash defaults`), _tmpl$2$5 = /* @__PURE__ */ template(`<span class=hlv-settings-menu-title>Camera`), _tmpl$3$4 = /* @__PURE__ */ template(`<button type=button class=hlv-settings-menu-item>`);
 function SettingsButton(props) {
   const [isOpen, setIsOpen] = createSignal(false);
   const [gamma, setGamma] = createSignal(props.game.lighting.values.gamma);
@@ -28262,6 +28343,7 @@ function SettingsButton(props) {
   const [overbright, setOverbright] = createSignal(props.game.lighting.values.overbright);
   const [fov, setFov] = createSignal(props.game.view.values.fov);
   const [viewModelFov, setViewModelFov] = createSignal(props.game.view.values.viewModelFov);
+  const [viewModelBob, setViewModelBob] = createSignal(props.game.view.values.viewModelBob);
   const [showOpponents, setShowOpponents] = createSignal(props.game.showReplayOpponents);
   const gameState = useGameState();
   const russian = document.documentElement.lang.toLowerCase().startsWith("ru");
@@ -28271,6 +28353,7 @@ function SettingsButton(props) {
     props.game.lighting.set({
       [key]: number
     });
+    props.game.requestDraw();
   };
   const resetLighting = () => {
     props.game.lighting.reset();
@@ -28281,55 +28364,32 @@ function SettingsButton(props) {
     setLightGamma(values.lightGamma);
     setDirect(values.direct);
     setOverbright(values.overbright);
-  };
-  const onFreeModeClick = () => {
-    if (props.game.mode === PlayerMode.FREE) {
-      return;
-    }
-    props.game.changeMode(PlayerMode.FREE);
-    setIsOpen(false);
-  };
-  const onReplayModeClick = () => {
-    if (props.game.mode === PlayerMode.REPLAY) {
-      return;
-    }
-    props.game.changeMode(PlayerMode.REPLAY);
-    setIsOpen(false);
+    props.game.requestDraw();
   };
   const onCameraModeClick = (mode) => {
     props.game.setCameraMode(mode);
     setIsOpen(false);
   };
   return (() => {
-    var _el$ = _tmpl$$h(), _el$2 = _el$.firstChild, _el$3 = _el$2.nextSibling, _el$4 = _el$3.firstChild, _el$5 = _el$4.nextSibling, _el$6 = _el$5.nextSibling, _el$7 = _el$6.nextSibling, _el$8 = _el$7.firstChild, _el$9 = _el$7.nextSibling, _el$0 = _el$9.firstChild, _el$1 = _el$0.firstChild, _el$10 = _el$1.nextSibling, _el$11 = _el$10.firstChild, _el$12 = _el$0.nextSibling, _el$13 = _el$9.nextSibling, _el$14 = _el$13.firstChild, _el$15 = _el$14.firstChild, _el$16 = _el$15.nextSibling, _el$17 = _el$16.firstChild, _el$18 = _el$14.nextSibling, _el$19 = _el$13.nextSibling, _el$20 = _el$19.nextSibling, _el$21 = _el$20.firstChild, _el$22 = _el$21.firstChild, _el$23 = _el$22.nextSibling, _el$24 = _el$21.nextSibling, _el$25 = _el$20.nextSibling, _el$26 = _el$25.firstChild, _el$27 = _el$26.firstChild, _el$28 = _el$27.nextSibling, _el$29 = _el$26.nextSibling, _el$30 = _el$25.nextSibling, _el$31 = _el$30.firstChild, _el$32 = _el$31.firstChild, _el$33 = _el$32.nextSibling, _el$34 = _el$31.nextSibling, _el$35 = _el$30.nextSibling, _el$36 = _el$35.firstChild, _el$37 = _el$36.firstChild, _el$38 = _el$37.nextSibling, _el$39 = _el$36.nextSibling, _el$40 = _el$35.nextSibling, _el$41 = _el$40.firstChild, _el$42 = _el$41.firstChild, _el$43 = _el$42.nextSibling, _el$44 = _el$41.nextSibling, _el$45 = _el$40.nextSibling, _el$46 = _el$45.firstChild, _el$47 = _el$45.nextSibling;
+    var _el$ = _tmpl$$h(), _el$2 = _el$.firstChild, _el$3 = _el$2.nextSibling, _el$4 = _el$3.firstChild, _el$5 = _el$4.nextSibling, _el$6 = _el$5.firstChild, _el$7 = _el$5.nextSibling, _el$8 = _el$7.firstChild, _el$9 = _el$8.firstChild, _el$0 = _el$9.nextSibling, _el$1 = _el$0.firstChild, _el$10 = _el$8.nextSibling, _el$11 = _el$7.nextSibling, _el$12 = _el$11.firstChild, _el$13 = _el$12.firstChild, _el$14 = _el$13.nextSibling, _el$15 = _el$12.nextSibling, _el$16 = _el$11.nextSibling, _el$17 = _el$16.firstChild, _el$18 = _el$16.nextSibling, _el$19 = _el$18.nextSibling, _el$20 = _el$19.firstChild, _el$21 = _el$20.firstChild, _el$22 = _el$21.nextSibling, _el$23 = _el$20.nextSibling, _el$24 = _el$19.nextSibling, _el$25 = _el$24.firstChild, _el$26 = _el$25.firstChild, _el$27 = _el$26.nextSibling, _el$28 = _el$25.nextSibling, _el$29 = _el$24.nextSibling, _el$30 = _el$29.firstChild, _el$31 = _el$30.firstChild, _el$32 = _el$31.nextSibling, _el$33 = _el$30.nextSibling, _el$34 = _el$29.nextSibling, _el$35 = _el$34.firstChild, _el$36 = _el$35.firstChild, _el$37 = _el$36.nextSibling, _el$38 = _el$35.nextSibling, _el$39 = _el$34.nextSibling, _el$40 = _el$39.firstChild, _el$41 = _el$40.firstChild, _el$42 = _el$41.nextSibling, _el$43 = _el$40.nextSibling, _el$44 = _el$39.nextSibling, _el$45 = _el$44.firstChild, _el$46 = _el$44.nextSibling;
     _el$2.$$click = () => setIsOpen(!isOpen());
-    setAttribute(_el$2, "aria-label", russian ? "Настройки демо" : "Replay settings");
+    setAttribute(_el$2, "aria-label", russian ? "Настройки плеера" : "Player settings");
     insert(_el$3, (() => {
       var _c$ = memo(() => gameState.replayLength > 0);
-      return () => _c$() ? (() => {
-        var _el$48 = _tmpl$2$5();
-        _el$48.$$click = () => onReplayModeClick();
-        createRenderEffect(() => _el$48.classList.toggle("selected", !!(gameState.mode === PlayerMode.REPLAY)));
+      return () => _c$() && [_tmpl$2$5(), memo(() => [["first-person", "First Person"], ["locked-chase", "Lock Chase Cam"], ["free-chase", "Free Chase Cam"], ["free-camera", "Free Cam"]].map(([mode, label]) => (() => {
+        var _el$48 = _tmpl$3$4();
+        _el$48.$$click = () => onCameraModeClick(mode);
+        insert(_el$48, label);
+        createRenderEffect(() => _el$48.classList.toggle("selected", !!(gameState.cameraMode === mode)));
         return _el$48;
-      })() : _tmpl$3$4();
-    })(), _el$5);
-    _el$5.$$click = () => onFreeModeClick();
-    insert(_el$3, (() => {
-      var _c$2 = memo(() => gameState.replayLength > 0);
-      return () => _c$2() && [_tmpl$4$3(), memo(() => [["first-person", "First Person"], ["locked-chase", "Lock Chase Cam"], ["free-chase", "Free Chase Cam"], ["free-camera", "Free Cam"]].map(([mode, label]) => (() => {
-        var _el$51 = _tmpl$5$3();
-        _el$51.$$click = () => onCameraModeClick(mode);
-        insert(_el$51, label);
-        createRenderEffect(() => _el$51.classList.toggle("selected", !!(gameState.cameraMode === mode)));
-        return _el$51;
       })()))];
-    })(), _el$6);
-    _el$8.addEventListener("change", (event) => {
+    })(), _el$4);
+    _el$6.addEventListener("change", (event) => {
       props.game.showReplayOpponents = event.currentTarget.checked;
       setShowOpponents(event.currentTarget.checked);
     });
-    insert(_el$10, () => fov().toFixed(0), _el$11);
-    _el$12.$$input = (event) => {
+    insert(_el$0, () => fov().toFixed(0), _el$1);
+    _el$10.$$input = (event) => {
       const value = Number(event.currentTarget.value);
       setFov(value);
       props.game.view.set({
@@ -28339,52 +28399,65 @@ function SettingsButton(props) {
       if (recordedFov <= 0 || recordedFov >= 60) {
         props.game.camera.setHorizontalFov(value);
       }
+      props.game.requestDraw();
     };
-    insert(_el$16, () => viewModelFov().toFixed(0), _el$17);
-    _el$18.$$input = (event) => {
+    insert(_el$14, (() => {
+      var _c$2 = memo(() => viewModelFov() === 0);
+      return () => _c$2() ? "Game FOV" : `${viewModelFov().toFixed(0)}°`;
+    })());
+    _el$15.$$input = (event) => {
       const value = Number(event.currentTarget.value);
       setViewModelFov(value);
       props.game.view.set({
         viewModelFov: value
       });
+      props.game.requestDraw();
     };
-    insert(_el$23, () => gamma().toFixed(2));
-    _el$24.$$input = (event) => updateNumber("gamma", setGamma, event.currentTarget.value);
-    insert(_el$28, () => brightness().toFixed(2));
-    _el$29.$$input = (event) => updateNumber("brightness", setBrightness, event.currentTarget.value);
-    insert(_el$33, () => texGamma().toFixed(2));
-    _el$34.$$input = (event) => updateNumber("texGamma", setTexGamma, event.currentTarget.value);
-    insert(_el$38, () => lightGamma().toFixed(2));
-    _el$39.$$input = (event) => updateNumber("lightGamma", setLightGamma, event.currentTarget.value);
-    insert(_el$43, () => direct().toFixed(2));
-    _el$44.$$input = (event) => updateNumber("direct", setDirect, event.currentTarget.value);
-    _el$46.addEventListener("change", (event) => {
+    _el$17.addEventListener("change", (event) => {
+      const enabled = event.currentTarget.checked;
+      setViewModelBob(enabled);
+      props.game.view.set({
+        viewModelBob: enabled
+      });
+      props.game.requestDraw();
+    });
+    insert(_el$22, () => gamma().toFixed(2));
+    _el$23.$$input = (event) => updateNumber("gamma", setGamma, event.currentTarget.value);
+    insert(_el$27, () => brightness().toFixed(2));
+    _el$28.$$input = (event) => updateNumber("brightness", setBrightness, event.currentTarget.value);
+    insert(_el$32, () => texGamma().toFixed(2));
+    _el$33.$$input = (event) => updateNumber("texGamma", setTexGamma, event.currentTarget.value);
+    insert(_el$37, () => lightGamma().toFixed(2));
+    _el$38.$$input = (event) => updateNumber("lightGamma", setLightGamma, event.currentTarget.value);
+    insert(_el$42, () => direct().toFixed(2));
+    _el$43.$$input = (event) => updateNumber("direct", setDirect, event.currentTarget.value);
+    _el$45.addEventListener("change", (event) => {
       setOverbright(event.currentTarget.checked);
       props.game.lighting.set({
         overbright: event.currentTarget.checked
       });
+      props.game.requestDraw();
     });
-    _el$47.$$click = resetLighting;
+    _el$46.$$click = resetLighting;
     createRenderEffect((_p$) => {
-      var _v$ = !!isOpen(), _v$2 = isOpen(), _v$3 = !!(gameState.mode === PlayerMode.FREE);
+      var _v$ = !!isOpen(), _v$2 = isOpen();
       _v$ !== _p$.e && _el$.classList.toggle("open", _p$.e = _v$);
       _v$2 !== _p$.t && setAttribute(_el$2, "aria-expanded", _p$.t = _v$2);
-      _v$3 !== _p$.a && _el$5.classList.toggle("selected", _p$.a = _v$3);
       return _p$;
     }, {
       e: void 0,
-      t: void 0,
-      a: void 0
+      t: void 0
     });
-    createRenderEffect(() => _el$8.checked = showOpponents());
-    createRenderEffect(() => _el$12.value = fov());
-    createRenderEffect(() => _el$18.value = viewModelFov());
-    createRenderEffect(() => _el$24.value = gamma());
-    createRenderEffect(() => _el$29.value = brightness());
-    createRenderEffect(() => _el$34.value = texGamma());
-    createRenderEffect(() => _el$39.value = lightGamma());
-    createRenderEffect(() => _el$44.value = direct());
-    createRenderEffect(() => _el$46.checked = overbright());
+    createRenderEffect(() => _el$6.checked = showOpponents());
+    createRenderEffect(() => _el$10.value = fov());
+    createRenderEffect(() => _el$15.value = viewModelFov());
+    createRenderEffect(() => _el$17.checked = viewModelBob());
+    createRenderEffect(() => _el$23.value = gamma());
+    createRenderEffect(() => _el$28.value = brightness());
+    createRenderEffect(() => _el$33.value = texGamma());
+    createRenderEffect(() => _el$38.value = lightGamma());
+    createRenderEffect(() => _el$43.value = direct());
+    createRenderEffect(() => _el$45.checked = overbright());
     return _el$;
   })();
 }

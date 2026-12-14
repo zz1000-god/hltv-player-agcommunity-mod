@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         HLTV Player Mod for AG Community
 // @namespace    https://github.com/zz1000-god/hltv-player-agcommunity-mod
-// @version      1.0.13
+// @version      1.0.15
 // @updateURL    https://github.com/zz1000-god/hltv-player-agcommunity-mod/releases/latest/download/hltv-player-agcommunity-mod.user.js
 // @downloadURL  https://github.com/zz1000-god/hltv-player-agcommunity-mod/releases/latest/download/hltv-player-agcommunity-mod.user.js
 // @description  Loads the Kv4sMan HLTV player fixes, camera modes, FPS counter, and admin diagnostics.
@@ -15,11 +15,7 @@
 (() => {
   'use strict';
 
-  // Keep all other AG Community routes untouched. Install the import map only
-  // when a match page is loaded as a document; the site uses client-side routes.
-  if (!/\/matches\/[^/]+/.test(location.pathname)) return;
-
-  const release = 'https://cdn.jsdelivr.net/gh/zz1000-god/hltv-player-agcommunity-mod@v1.0.13';
+  const release = 'https://cdn.jsdelivr.net/gh/zz1000-god/hltv-player-agcommunity-mod@v1.0.15';
   const originalPlayerModule = '/demo-viewer/hlviewer.js?v=agvitals-ammo-v4';
   const importMap = document.createElement('script');
   importMap.type = 'importmap';

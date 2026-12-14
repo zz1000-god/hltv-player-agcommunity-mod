@@ -6,8 +6,10 @@ Tampermonkey distribution of the modified HLTV demo viewer by Kv4sMan.
 
 - GoldSrc-style player animation interpolation fixes
 - Lock Chase Cam and Free Chase Cam
-- FOV setting with a default of 110
+- World FOV setting with a default of 110; viewmodel uses the game projection by default and can be overridden
 - FPS display in fullscreen and an optional Admin diagnostics panel with a live 12-second FPS graph and refreshable renderer/cache metrics
+- Optional weapon bob toggle
+- Paused, background, and offscreen player instances stop their render loop
 - Rendering optimizations: bounded caches, spatially indexed light sampling, reduced per-frame DOM reads and allocations
 
 ## Install
@@ -17,7 +19,7 @@ Tampermonkey distribution of the modified HLTV demo viewer by Kv4sMan.
    https://github.com/zz1000-god/hltv-player-agcommunity-mod/releases/latest/download/hltv-player-agcommunity-mod.user.js
 3. Open or reload a match page on `agcommunity.ru`.
 
-The userscript changes only `/matches/...` pages so it cannot affect loading on the rest of the site. If you navigate to a match through the site's client-side routing and the mod does not appear, reload that match page once. The stylesheet is requested only after the player appears.
+The userscript installs its import map on AG Community pages so the player module is replaced even when the site navigates to a match client-side. The stylesheet is requested only after the player appears.
 
 The import-map key currently targets `/demo-viewer/hlviewer.js?v=agvitals-ammo-v4`. If the site changes this versioned URL, update `originalPlayerModule` in the userscript.
 
