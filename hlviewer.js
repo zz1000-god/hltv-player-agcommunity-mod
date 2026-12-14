@@ -9070,6 +9070,8 @@ class WorldScene {
     this.lightmap = null;
     this.lightingCache = /* @__PURE__ */ new Map();
     this.glowVisibilityCache = /* @__PURE__ */ new Map();
+    this.lightingCacheEvictions = 0;
+    this.glowCacheEvictions = 0;
     this.opaqueEntityScratch = [];
     this.transparentEntityScratch = [];
     this.transparentDistanceScratch = [];
@@ -9099,6 +9101,25 @@ class WorldScene {
   }
   getOverviewGeometry() {
     return this.bsp;
+  }
+  cacheSet(cache2, key, value) {
+    if (!cache2.has(key) && cache2.size >= 4096) {
+      const oldest = cache2.keys().next().value;
+      if (oldest !== void 0) {
+        cache2.delete(oldest);
+        if (cache2 === this.lightingCache) this.lightingCacheEvictions++;
+        else if (cache2 === this.glowVisibilityCache) this.glowCacheEvictions++;
+      }
+    }
+    cache2.set(key, value);
+  }
+  getCacheDiagnostics() {
+    return {
+      lightingEntries: this.lightingCache.size,
+      lightingEvictions: this.lightingCacheEvictions,
+      glowEntries: this.glowVisibilityCache.size,
+      glowEvictions: this.glowCacheEvictions
+    };
   }
   getRenderColor(entity) {
     const color = entity.rendercolor || entity.renderColor;
@@ -9230,14 +9251,12 @@ class WorldScene {
         if (v < 0 || u + v > 1) continue;
         const distanceAlongSegment = (edge2x * qx + edge2y * qy + edge2z * qz) * inverse;
         if (distanceAlongSegment > 1e-3 && distanceAlongSegment < 0.97) {
-          if (this.glowVisibilityCache.size > 4096) this.glowVisibilityCache.clear();
-          this.glowVisibilityCache.set(key, false);
+          this.cacheSet(this.glowVisibilityCache, key, false);
           return false;
         }
       }
     }
-    if (this.glowVisibilityCache.size > 4096) this.glowVisibilityCache.clear();
-    this.glowVisibilityCache.set(key, true);
+    this.cacheSet(this.glowVisibilityCache, key, true);
     return true;
   }
   changeMap(bsp) {
@@ -9252,6 +9271,8 @@ class WorldScene {
     this.sprites = {};
     this.lightingCache.clear();
     this.glowVisibilityCache.clear();
+    this.lightingCacheEvictions = 0;
+    this.glowCacheEvictions = 0;
     this.lightmap = null;
     this.sceneInfo = {
       length: 0,
@@ -9314,7 +9335,7 @@ class WorldScene {
     }
     if (!Number.isFinite(closestDistance)) {
       const fallback = [1, 1, 1];
-      this.lightingCache.set(cacheKey, fallback);
+      this.cacheSet(this.lightingCache, cacheKey, fallback);
       return fallback;
     }
     const width = this.bsp?.lightmap.width || 1024;
@@ -9327,8 +9348,7 @@ class WorldScene {
       this.lightmap.data[offset + 1] / 255,
       this.lightmap.data[offset + 2] / 255
     ];
-    if (this.lightingCache.size > 4096) this.lightingCache.clear();
-    this.lightingCache.set(cacheKey, result);
+    this.cacheSet(this.lightingCache, cacheKey, result);
     return result;
   }
   fillBuffer(bsp) {
@@ -30103,7 +30123,7 @@ function MatchAnalysis(props) {
   })();
 }
 delegateEvents(["click"]);
-var _tmpl$ = /* @__PURE__ */ template(`<label class=hlv-open-demo><span>Открыть DEM</span><input type=file accept=.dem,application/octet-stream>`), _tmpl$2 = /* @__PURE__ */ template(`<label class=hlv-spectator-picker><span>Наблюдать за</span><select>`), _tmpl$3 = /* @__PURE__ */ template(`<div class=hlv-admin-stats aria-label="Technical diagnostics">`), _tmpl$4 = /* @__PURE__ */ template(`<span class=hlv-zoom-crosshair aria-hidden=true>`), _tmpl$5 = /* @__PURE__ */ template(`<button type=button aria-label="Увеличить миникарту / Expand minimap">`), _tmpl$6 = /* @__PURE__ */ template(`<div class=hlv-minimap><div class=hlv-minimap-toolbar><button type=button>MAP `), _tmpl$7 = /* @__PURE__ */ template(`<div class=hlv-hud-health><svg aria-label=HP viewBox="0 0 24 24"><path fill=currentColor d="M9 2h6v7h7v6h-7v7H9v-7H2V9h7z"></path></svg><span>`), _tmpl$8 = /* @__PURE__ */ template(`<div class=hlv-hud-armor><svg aria-label=Armor viewBox="0 0 24 24"><path fill=currentColor d="M12 1 3 5v6c0 6 4 10 9 12 5-2 9-6 9-12V5z"></path></svg><span>`), _tmpl$9 = /* @__PURE__ */ template(`<img alt>`), _tmpl$0 = /* @__PURE__ */ template(`<span>`), _tmpl$1 = /* @__PURE__ */ template(`<i>|`), _tmpl$10 = /* @__PURE__ */ template(`<span class=hlv-hud-secondary-ammo><img alt><span>`), _tmpl$11 = /* @__PURE__ */ template(`<div class=hlv-hud-ammo>`), _tmpl$12 = /* @__PURE__ */ template(`<div class=hlv-game-hud aria-label="Game HUD"><div class=hlv-chat aria-label=Chat></div><div class=hlv-vital-row>`), _tmpl$13 = /* @__PURE__ */ template(`<div class=hlv-killfeed aria-label="Kill feed">`), _tmpl$14 = /* @__PURE__ */ template(`<div class=hlv-match-state aria-label="Match state"><div class=hlv-match-timer>:</div><div class=hlv-match-score> : `), _tmpl$15 = /* @__PURE__ */ template(`<div class=hlv-app><div class=hlv-viewport><div class=hlv-title></div><div class=hlv-fps aria-label="Frames per second">FPS </div><button type=button class=hlv-screen>`), _tmpl$16 = /* @__PURE__ */ template(`<option>`), _tmpl$17 = /* @__PURE__ */ template(`<div>Browser: `), _tmpl$18 = /* @__PURE__ */ template(`<div>GPU: `), _tmpl$19 = /* @__PURE__ */ template(`<div>Canvas: <!> × <!> · DPR `), _tmpl$20 = /* @__PURE__ */ template(`<div>FPS <!> · frame <!> ms · update <!> ms`), _tmpl$21 = /* @__PURE__ */ template(`<div>Clear <!> · sky <!> · world <!> · studio <!> ms`), _tmpl$22 = /* @__PURE__ */ template(`<div>Map: <!> · scale `), _tmpl$23 = /* @__PURE__ */ template(`<div>Asset load errors: `), _tmpl$24 = /* @__PURE__ */ template(`<div class=hlv-context-menu><div class=hlv-context-title>About this player</div><div class=hlv-context-note>Fixes and improvements by Kv4sMan</div><button type=button>`), _tmpl$25 = /* @__PURE__ */ template(`<div class=hlv-crosshair aria-hidden=true>`), _tmpl$26 = /* @__PURE__ */ template(`<div class=hlv-chat-line>`), _tmpl$27 = /* @__PURE__ */ template(`<div class=hlv-killfeed-entry><span class=hlv-killfeed-killer></span><span class=hlv-killfeed-weapon></span><span class=hlv-killfeed-victim>`);
+var _tmpl$ = /* @__PURE__ */ template(`<label class=hlv-open-demo><span>Открыть DEM</span><input type=file accept=.dem,application/octet-stream>`), _tmpl$2 = /* @__PURE__ */ template(`<label class=hlv-spectator-picker><span>Наблюдать за</span><select>`), _tmpl$3 = /* @__PURE__ */ template(`<div class=hlv-admin-stats aria-label="Technical diagnostics">`), _tmpl$4 = /* @__PURE__ */ template(`<span class=hlv-zoom-crosshair aria-hidden=true>`), _tmpl$5 = /* @__PURE__ */ template(`<button type=button aria-label="Увеличить миникарту / Expand minimap">`), _tmpl$6 = /* @__PURE__ */ template(`<div class=hlv-minimap><div class=hlv-minimap-toolbar><button type=button>MAP `), _tmpl$7 = /* @__PURE__ */ template(`<div class=hlv-hud-health><svg aria-label=HP viewBox="0 0 24 24"><path fill=currentColor d="M9 2h6v7h7v6h-7v7H9v-7H2V9h7z"></path></svg><span>`), _tmpl$8 = /* @__PURE__ */ template(`<div class=hlv-hud-armor><svg aria-label=Armor viewBox="0 0 24 24"><path fill=currentColor d="M12 1 3 5v6c0 6 4 10 9 12 5-2 9-6 9-12V5z"></path></svg><span>`), _tmpl$9 = /* @__PURE__ */ template(`<img alt>`), _tmpl$0 = /* @__PURE__ */ template(`<span>`), _tmpl$1 = /* @__PURE__ */ template(`<i>|`), _tmpl$10 = /* @__PURE__ */ template(`<span class=hlv-hud-secondary-ammo><img alt><span>`), _tmpl$11 = /* @__PURE__ */ template(`<div class=hlv-hud-ammo>`), _tmpl$12 = /* @__PURE__ */ template(`<div class=hlv-game-hud aria-label="Game HUD"><div class=hlv-chat aria-label=Chat></div><div class=hlv-vital-row>`), _tmpl$13 = /* @__PURE__ */ template(`<div class=hlv-killfeed aria-label="Kill feed">`), _tmpl$14 = /* @__PURE__ */ template(`<div class=hlv-match-state aria-label="Match state"><div class=hlv-match-timer>:</div><div class=hlv-match-score> : `), _tmpl$15 = /* @__PURE__ */ template(`<div class=hlv-app><div class=hlv-viewport><div class=hlv-title></div><div class=hlv-fps aria-label="Frames per second">FPS </div><button type=button class=hlv-screen>`), _tmpl$16 = /* @__PURE__ */ template(`<option>`), _tmpl$17 = /* @__PURE__ */ template(`<div>Browser: `), _tmpl$18 = /* @__PURE__ */ template(`<div>GPU: `), _tmpl$19 = /* @__PURE__ */ template(`<div>Canvas: <!> × <!> · DPR `), _tmpl$20 = /* @__PURE__ */ template(`<div>FPS <!> · frame <!> ms · update <!> ms`), _tmpl$21 = /* @__PURE__ */ template(`<div>Clear <!> · sky <!> · world <!> · studio <!> ms`), _tmpl$22 = /* @__PURE__ */ template(`<div>Map: <!> · scale `), _tmpl$23 = /* @__PURE__ */ template(`<div>World caches: lighting <!>/4096 (<!> evictions) · glow <!>/4096 (<!> evictions)`), _tmpl$24 = /* @__PURE__ */ template(`<div>Asset load errors: `), _tmpl$25 = /* @__PURE__ */ template(`<div class=hlv-context-menu><div class=hlv-context-title>About this player</div><div class=hlv-context-note>Fixes and improvements by Kv4sMan</div><button type=button>`), _tmpl$26 = /* @__PURE__ */ template(`<div class=hlv-crosshair aria-hidden=true>`), _tmpl$27 = /* @__PURE__ */ template(`<div class=hlv-chat-line>`), _tmpl$28 = /* @__PURE__ */ template(`<div class=hlv-killfeed-entry><span class=hlv-killfeed-killer></span><span class=hlv-killfeed-weapon></span><span class=hlv-killfeed-victim>`);
 function App(props) {
   let screen2 = null;
   let fadeOut = void 0;
@@ -30524,6 +30544,7 @@ function App(props) {
               const renderer = debug ? gl?.getParameter(debug.UNMASKED_RENDERER_WEBGL) : gl?.getParameter(gl.RENDERER);
               const stats = props.game.renderStats;
               const canvas = props.game.getCanvas();
+              const caches = props.game.worldScene.getCacheDiagnostics();
               const loader = props.game.loader;
               const loadItems = [...loader.map ? [loader.map] : [], ...loader.skies, ...loader.wads, ...loader.sounds, ...Object.values(loader.sprites), ...Object.values(loader.models)];
               const failedAssets = loadItems.filter((item) => item.isError()).map((item) => `${item.type}: ${item.name}`);
@@ -30566,13 +30587,21 @@ function App(props) {
                 insert(_el$70, () => props.game.renderScale, null);
                 return _el$70;
               })(), (() => {
-                var _el$74 = _tmpl$23();
-                _el$74.firstChild;
-                insert(_el$74, (() => {
+                var _el$74 = _tmpl$23(), _el$75 = _el$74.firstChild, _el$80 = _el$75.nextSibling, _el$76 = _el$80.nextSibling, _el$81 = _el$76.nextSibling, _el$77 = _el$81.nextSibling, _el$82 = _el$77.nextSibling, _el$78 = _el$82.nextSibling, _el$83 = _el$78.nextSibling;
+                _el$83.nextSibling;
+                insert(_el$74, () => caches.lightingEntries, _el$80);
+                insert(_el$74, () => caches.lightingEvictions, _el$81);
+                insert(_el$74, () => caches.glowEntries, _el$82);
+                insert(_el$74, () => caches.glowEvictions, _el$83);
+                return _el$74;
+              })(), (() => {
+                var _el$84 = _tmpl$24();
+                _el$84.firstChild;
+                insert(_el$84, (() => {
                   var _c$2 = memo(() => !!failedAssets.length);
                   return () => _c$2() ? failedAssets.join(", ") : "none reported";
                 })(), null);
-                return _el$74;
+                return _el$84;
               })()];
             })();
           })());
@@ -30584,23 +30613,23 @@ function App(props) {
           return contextMenu();
         },
         children: (position2) => (() => {
-          var _el$76 = _tmpl$24(), _el$77 = _el$76.firstChild, _el$78 = _el$77.nextSibling, _el$79 = _el$78.nextSibling;
-          _el$76.$$click = (e) => e.stopPropagation();
-          _el$79.$$click = () => {
+          var _el$86 = _tmpl$25(), _el$87 = _el$86.firstChild, _el$88 = _el$87.nextSibling, _el$89 = _el$88.nextSibling;
+          _el$86.$$click = (e) => e.stopPropagation();
+          _el$89.$$click = () => {
             setShowAdminStats(!showAdminStats());
             setContextMenu(null);
           };
-          insert(_el$79, () => showAdminStats() ? "Hide diagnostics" : "Admin diagnostics");
+          insert(_el$89, () => showAdminStats() ? "Hide diagnostics" : "Admin diagnostics");
           createRenderEffect((_p$) => {
             var _v$12 = `${position2().x}px`, _v$13 = `${position2().y}px`;
-            _v$12 !== _p$.e && setStyleProperty(_el$76, "left", _p$.e = _v$12);
-            _v$13 !== _p$.t && setStyleProperty(_el$76, "top", _p$.t = _v$13);
+            _v$12 !== _p$.e && setStyleProperty(_el$86, "left", _p$.e = _v$12);
+            _v$13 !== _p$.t && setStyleProperty(_el$86, "top", _p$.t = _v$13);
             return _p$;
           }, {
             e: void 0,
             t: void 0
           });
-          return _el$76;
+          return _el$86;
         })()
       }), _el$11);
       insert(_el$2, createComponent(Loading, {
@@ -30626,7 +30655,7 @@ function App(props) {
               return memo(() => !!zoomed())() && props.game.hudSprites["sprites/crosshairs.spr"];
             },
             get fallback() {
-              return _tmpl$25();
+              return _tmpl$26();
             },
             get children() {
               var _el$12 = _tmpl$4();
@@ -30708,9 +30737,9 @@ function App(props) {
                 return gameState.chat;
               },
               children: (entry) => (() => {
-                var _el$81 = _tmpl$26();
-                insert(_el$81, () => entry.text);
-                return _el$81;
+                var _el$91 = _tmpl$27();
+                insert(_el$91, () => entry.text);
+                return _el$91;
               })()
             }));
             insert(_el$20, createComponent(Show, {
@@ -30801,18 +30830,18 @@ function App(props) {
               children: (entry) => {
                 const icon = getDeathIconRect(entry.weapon);
                 return (() => {
-                  var _el$82 = _tmpl$27(), _el$83 = _el$82.firstChild, _el$84 = _el$83.nextSibling, _el$85 = _el$84.nextSibling;
-                  insert(_el$83, () => entry.killer);
-                  insert(_el$85, () => entry.victim);
+                  var _el$92 = _tmpl$28(), _el$93 = _el$92.firstChild, _el$94 = _el$93.nextSibling, _el$95 = _el$94.nextSibling;
+                  insert(_el$93, () => entry.killer);
+                  insert(_el$95, () => entry.victim);
                   createRenderEffect((_p$) => {
                     var _v$14 = entry.killerColor, _v$15 = !!entry.headshot, _v$16 = `${icon[2]}px`, _v$17 = `url("${props.game.hudSprites["sprites/320hud1.spr"] || ""}")`, _v$18 = `-${icon[0]}px -${icon[1]}px`, _v$19 = entry.weapon, _v$20 = entry.victimColor;
-                    _v$14 !== _p$.e && setStyleProperty(_el$83, "color", _p$.e = _v$14);
-                    _v$15 !== _p$.t && _el$84.classList.toggle("is-headshot", _p$.t = _v$15);
-                    _v$16 !== _p$.a && setStyleProperty(_el$84, "width", _p$.a = _v$16);
-                    _v$17 !== _p$.o && setStyleProperty(_el$84, "background-image", _p$.o = _v$17);
-                    _v$18 !== _p$.i && setStyleProperty(_el$84, "background-position", _p$.i = _v$18);
-                    _v$19 !== _p$.n && setAttribute(_el$84, "title", _p$.n = _v$19);
-                    _v$20 !== _p$.s && setStyleProperty(_el$85, "color", _p$.s = _v$20);
+                    _v$14 !== _p$.e && setStyleProperty(_el$93, "color", _p$.e = _v$14);
+                    _v$15 !== _p$.t && _el$94.classList.toggle("is-headshot", _p$.t = _v$15);
+                    _v$16 !== _p$.a && setStyleProperty(_el$94, "width", _p$.a = _v$16);
+                    _v$17 !== _p$.o && setStyleProperty(_el$94, "background-image", _p$.o = _v$17);
+                    _v$18 !== _p$.i && setStyleProperty(_el$94, "background-position", _p$.i = _v$18);
+                    _v$19 !== _p$.n && setAttribute(_el$94, "title", _p$.n = _v$19);
+                    _v$20 !== _p$.s && setStyleProperty(_el$95, "color", _p$.s = _v$20);
                     return _p$;
                   }, {
                     e: void 0,
@@ -30823,7 +30852,7 @@ function App(props) {
                     n: void 0,
                     s: void 0
                   });
-                  return _el$82;
+                  return _el$92;
                 })();
               }
             }));
