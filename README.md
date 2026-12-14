@@ -9,7 +9,7 @@ Tampermonkey distribution of the modified HLTV demo viewer by Kv4sMan.
 - World FOV setting with a default of 110; viewmodel uses the game projection by default and can be overridden
 - FPS display in fullscreen and an optional Admin diagnostics panel with a live 12-second FPS graph and refreshable renderer/cache metrics
 - Optional weapon bob toggle
-- Paused, background, and offscreen player instances stop their render loop
+- Paused, background, and offscreen player instances stop rendering and background UI timers
 - Rendering optimizations: bounded caches, spatially indexed light sampling, reduced per-frame DOM reads and allocations
 
 ## Install
