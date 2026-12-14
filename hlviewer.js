@@ -30318,6 +30318,7 @@ function App(props) {
   const [contextMenu, setContextMenu] = createSignal(null);
   const [showAdminStats, setShowAdminStats] = createSignal(false);
   const [diagnosticTick, setDiagnosticTick] = createSignal(0);
+  const [gpuRenderer, setGpuRenderer] = createSignal("unknown");
   const [gameState, setGameState] = createStore({
     mode: props.game.mode,
     cameraMode: props.game.player.cameraMode,
@@ -30358,6 +30359,9 @@ function App(props) {
     }
     const game = props.game;
     const root = props.root;
+    const gl = game.context.gl;
+    const debugRenderer = gl.getExtension("WEBGL_debug_renderer_info");
+    setGpuRenderer(String(debugRenderer ? gl.getParameter(debugRenderer.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER)));
     let fpsFrames = game.renderStats.frame;
     let fpsLastTime = performance.now();
     const fpsTimer = window.setInterval(() => {
@@ -30368,7 +30372,9 @@ function App(props) {
       fpsFrames = game.renderStats.frame;
       fpsLastTime = now2;
     }, 500);
-    const diagnosticsTimer = window.setInterval(() => setDiagnosticTick((n) => n + 1), 500);
+    const diagnosticsTimer = window.setInterval(() => {
+      if (showAdminStats()) setDiagnosticTick((n) => n + 1);
+    }, 250);
     screen2.appendChild(game.getCanvas());
     Fullscreen.configure({
       canvas: () => game.getCanvas(),
@@ -30716,9 +30722,6 @@ function App(props) {
           insert(_el$10, (() => {
             var _c$ = memo(() => diagnosticTick() >= 0);
             return () => _c$() && (() => {
-              const gl = props.game.getCanvas().getContext("webgl2") || props.game.getCanvas().getContext("webgl");
-              const debug = gl?.getExtension("WEBGL_debug_renderer_info");
-              const renderer = debug ? gl?.getParameter(debug.UNMASKED_RENDERER_WEBGL) : gl?.getParameter(gl.RENDERER);
               const stats = props.game.renderStats;
               const canvas = props.game.getCanvas();
               const caches = props.game.worldScene.getCacheDiagnostics();
@@ -30734,7 +30737,7 @@ function App(props) {
               })(), (() => {
                 var _el$44 = _tmpl$18();
                 _el$44.firstChild;
-                insert(_el$44, () => String(renderer || "unknown"), null);
+                insert(_el$44, gpuRenderer, null);
                 return _el$44;
               })(), (() => {
                 var _el$46 = _tmpl$19(), _el$47 = _el$46.firstChild, _el$50 = _el$47.nextSibling, _el$48 = _el$50.nextSibling, _el$51 = _el$48.nextSibling;
