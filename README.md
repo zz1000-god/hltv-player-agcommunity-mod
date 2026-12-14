@@ -17,7 +17,7 @@ Tampermonkey distribution of the modified HLTV demo viewer by Kv4sMan.
    https://raw.githubusercontent.com/zz1000-god/hltv-player-agcommunity-mod/main/hltv-player-agcommunity-mod.user.js
 3. Open a demo page on `agcommunity.ru` and reload it.
 
-The userscript redirects the site's dynamic player module to the matching release on jsDelivr and loads its stylesheet. The current import-map key targets `/demo-viewer/hlviewer.js?v=agvitals-ammo-v4`. If the site changes this versioned URL, update `originalPlayerModule` in the userscript.
+The userscript redirects the site's dynamic player module to the matching release on jsDelivr. It loads the stylesheet only after the player appears, so normal site pages do not wait on the player CDN. The current import-map key targets `/demo-viewer/hlviewer.js?v=agvitals-ammo-v4`. If the site changes this versioned URL, update `originalPlayerModule` in the userscript.
 
 ## Update the player build
 
@@ -28,4 +28,5 @@ Build from `hlviewer-src` with `npm run build`, then replace `hlviewer.js` and `
 The browser must support import maps and allow Tampermonkey to inject the import map at document start. The player module is served by jsDelivr with JavaScript MIME type and cross-origin access.
 
 Admin diagnostics are hidden by default. Right-click the player and choose **Admin diagnostics** to inspect browser/GPU/frame timing, cache pressure, visible world batches, and failed asset loads.
+
 
