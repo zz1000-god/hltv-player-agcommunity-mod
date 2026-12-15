@@ -810,12 +810,18 @@ class SoundSystem {
   play(sound, channel, volume, loop = false, playbackRate = 1, entity = 0, startDelay = 0, offset = 0) {
     if (!this.offline && this.context.state !== "running") return;
     this.stop(channel, entity);
+    const hasGoldSrcLoop = sound.loopStart !== null && sound.loopEnd !== null;
+    const shouldLoop = loop || hasGoldSrcLoop;
     const active = this.getChannel(entity, channel);
     const gain = active.gain;
     this.setParam(gain.gain, Math.max(0, Math.min(1, volume)));
     const source = this.outputContext.createBufferSource();
     source.buffer = sound.buffer;
-    source.loop = loop;
+    source.loop = shouldLoop;
+    if (hasGoldSrcLoop) {
+      source.loopStart = sound.loopStart;
+      source.loopEnd = sound.loopEnd;
+    }
     source.playbackRate.value = playbackRate;
     source.connect(gain);
     const startAt = this.playbackTime + Math.max(0, startDelay);
@@ -823,7 +829,7 @@ class SoundSystem {
     source.start(startAt, sourceOffset);
     active.source = source;
     active.soundName = sound.name;
-    active.offlineSample = this.offline && !loop ? { time: startAt, remaining: Math.max(0, sound.buffer.duration - sourceOffset), rate: playbackRate } : void 0;
+    active.offlineSample = this.offline && !shouldLoop ? { time: startAt, remaining: Math.max(0, sound.buffer.duration - sourceOffset), rate: playbackRate } : void 0;
     source.addEventListener("ended", () => {
       source.disconnect();
       if (active.source === source) {
@@ -929,14 +935,45 @@ class SoundSystem {
   }
 }
 class Sound {
-  constructor(buffer) {
+  constructor(buffer, loopStart = null, loopEnd = null) {
     this.index = -1;
     this.name = "";
     this.buffer = buffer;
+    this.loopStart = loopStart;
+    this.loopEnd = loopEnd;
   }
   static async create(buffer) {
     const decoded = await SoundSystem.getContext().decodeAudioData(buffer.slice(0));
-    return new Sound(decoded);
+    const loop = Sound.readGoldSrcLoop(buffer, decoded.sampleRate, decoded.duration);
+    return new Sound(decoded, loop?.start ?? null, loop?.end ?? null);
+  }
+  static readGoldSrcLoop(buffer, sampleRate, duration) {
+    if (buffer.byteLength < 12) return null;
+    const view2 = new DataView(buffer);
+    const text = (offset, length2) => String.fromCharCode(...new Uint8Array(buffer, offset, length2));
+    if (text(0, 4) !== "RIFF" || text(8, 4) !== "WAVE") return null;
+    let cueOffset = -1;
+    let loopStartSamples = -1;
+    let loopLengthSamples = -1;
+    for (let offset = 12; offset + 8 <= buffer.byteLength; ) {
+      const chunkSize = view2.getUint32(offset + 4, true);
+      const dataOffset = offset + 8;
+      if (dataOffset + chunkSize > buffer.byteLength) break;
+      const chunk = text(offset, 4);
+      if (chunk === "cue " && chunkSize >= 28 && view2.getUint32(dataOffset, true) > 0) {
+        cueOffset = offset;
+        loopStartSamples = view2.getUint32(dataOffset + 24, true);
+      } else if (chunk === "LIST" && cueOffset >= 0 && offset > cueOffset && chunkSize >= 24 && text(dataOffset + 20, 4) === "mark") {
+        loopLengthSamples = view2.getUint32(dataOffset + 16, true);
+        break;
+      }
+      offset = dataOffset + chunkSize + (chunkSize & 1);
+    }
+    if (loopStartSamples < 0 || loopLengthSamples <= 0 || sampleRate <= 0) return null;
+    const start = loopStartSamples / sampleRate;
+    const end = (loopStartSamples + loopLengthSamples) / sampleRate;
+    if (start < 0 || end <= start || end > duration + 1 / sampleRate) return null;
+    return { start, end: Math.min(end, duration) };
   }
 }
 class Tga {
@@ -31437,7 +31474,7 @@ function MatchAnalysis(props) {
   })();
 }
 delegateEvents(["click"]);
-const PLAYER_BUILD_VERSION = "1.0.30";
+const PLAYER_BUILD_VERSION = "1.0.32";
 var _tmpl$ = /* @__PURE__ */ template(`<label class=hlv-open-demo><span>Открыть DEM</span><input type=file accept=.dem,application/octet-stream>`), _tmpl$2 = /* @__PURE__ */ template(`<label class=hlv-spectator-picker><span>Наблюдать за</span><select>`), _tmpl$3 = /* @__PURE__ */ template(`<div class=hlv-admin-stats aria-label="Technical diagnostics"><div>Browser: </div><div>GPU: </div><div>Canvas: <!> · tab </div><div>Rendered FPS <!> avg · <!> 12s low · <!> min · RAF gaps &gt;33ms: </div><svg class=hlv-fps-graph viewBox="0 0 320 72"role=img aria-label="FPS history over the last 12 seconds"preserveAspectRatio=none><line class=hlv-fps-target x1=0 y1=16 x2=320 y2=16></line><polyline class=hlv-fps-line></polyline></svg><div>Latest frame <!> ms</div><div></div><div>Map: <!> · scale </div><div>World caches: </div><div>Light grid: </div><div>Asset load errors: `), _tmpl$4 = /* @__PURE__ */ template(`<span class=hlv-zoom-crosshair aria-hidden=true style=top:50%>`), _tmpl$5 = /* @__PURE__ */ template(`<button type=button aria-label="Увеличить миникарту / Expand minimap">`), _tmpl$6 = /* @__PURE__ */ template(`<div class=hlv-minimap><div class=hlv-minimap-toolbar><button type=button>MAP `), _tmpl$7 = /* @__PURE__ */ template(`<div class=hlv-hud-health><svg aria-label=HP viewBox="0 0 24 24"><path fill=currentColor d="M9 2h6v7h7v6h-7v7H9v-7H2V9h7z"></path></svg><span>`), _tmpl$8 = /* @__PURE__ */ template(`<div class=hlv-hud-armor><svg aria-label=Armor viewBox="0 0 24 24"><path fill=currentColor d="M12 1 3 5v6c0 6 4 10 9 12 5-2 9-6 9-12V5z"></path></svg><span>`), _tmpl$9 = /* @__PURE__ */ template(`<img alt>`), _tmpl$0 = /* @__PURE__ */ template(`<span>`), _tmpl$1 = /* @__PURE__ */ template(`<i>|`), _tmpl$10 = /* @__PURE__ */ template(`<span class=hlv-hud-secondary-ammo><img alt><span>`), _tmpl$11 = /* @__PURE__ */ template(`<div class=hlv-hud-ammo>`), _tmpl$12 = /* @__PURE__ */ template(`<div class=hlv-game-hud aria-label="Game HUD"><div class=hlv-chat aria-label=Chat></div><div class=hlv-vital-row>`), _tmpl$13 = /* @__PURE__ */ template(`<div class=hlv-killfeed aria-label="Kill feed">`), _tmpl$14 = /* @__PURE__ */ template(`<div class=hlv-match-state aria-label="Match state"><div class=hlv-match-timer>:</div><div class=hlv-match-score> : `), _tmpl$15 = /* @__PURE__ */ template(`<div class=hlv-app><div class=hlv-viewport><div class=hlv-title></div><div class=hlv-fps aria-label="Frames per second">FPS </div><button type=button class=hlv-screen>`), _tmpl$16 = /* @__PURE__ */ template(`<option>`), _tmpl$17 = /* @__PURE__ */ template(`<div class=hlv-context-menu><div class=hlv-context-title>About this player</div><div class=hlv-context-note>Fixes and improvements by Kv4sMan</div><div class=hlv-context-version>Player build v</div><button type=button>`), _tmpl$18 = /* @__PURE__ */ template(`<div class=hlv-crosshair aria-hidden=true style=top:50%>`), _tmpl$19 = /* @__PURE__ */ template(`<div class=hlv-chat-line>`), _tmpl$20 = /* @__PURE__ */ template(`<div class=hlv-killfeed-entry><span class=hlv-killfeed-killer></span><span class=hlv-killfeed-weapon></span><span class=hlv-killfeed-victim>`);
 function App(props) {
   let screen2 = null;
