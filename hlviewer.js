@@ -260,6 +260,7 @@ class ReplayMap {
   constructor(mapFilePath) {
     this.modelsByIndex = /* @__PURE__ */ new Map();
     this.scopedCrossbowShots = {};
+    this.unscopedCrossbowShots = {};
     this.name = basename(mapFilePath, ".bsp");
     this.chunks = [];
     this.resources = {
@@ -344,6 +345,7 @@ class ReplayState {
       this.hudArmorKnown = Boolean(obj.hudArmorKnown);
       this.fov = Number(obj.fov) || 0;
       this.messageFov = obj.messageFov ?? null;
+      this.messageFovTime = Number.isFinite(obj.messageFovTime) ? Number(obj.messageFovTime) : null;
       this.ammo = [...obj.ammo || []];
       this.weaponAmmoTypes = { ...obj.weaponAmmoTypes || {} };
       this.weaponSecondaryAmmoTypes = { ...obj.weaponSecondaryAmmoTypes || {} };
@@ -375,6 +377,7 @@ class ReplayState {
       this.hudArmorKnown = false;
       this.fov = 0;
       this.messageFov = null;
+      this.messageFovTime = null;
       this.ammo = [];
       this.weaponAmmoTypes = {};
       this.weaponSecondaryAmmoTypes = {};
@@ -458,7 +461,9 @@ class ReplayState {
             } else if (name === "SetFOV" && payload?.length >= 1) {
               this.fov = payload[0];
               this.messageFov = payload[0];
+              this.messageFovTime = frame.time;
               targetHud().fov = payload[0];
+              targetHud().fovUpdatedAt = frame.time;
             } else if (name === "AmmoX" && payload?.length >= 2) {
               const ammoIndex = payload[0];
               const ammoCount = payload[1];
@@ -589,9 +594,11 @@ class ReplayState {
               if (Number.isFinite(message.data.clientData.fov)) {
                 this.fov = Number(message.data.clientData.fov);
                 this.messageFov = this.fov;
+                this.messageFovTime = frame.time;
                 if (this.viewEntity > 0) {
                   this.playerHud[this.viewEntity] ||= {};
                   this.playerHud[this.viewEntity].fov = this.fov;
+                  this.playerHud[this.viewEntity].fovUpdatedAt = frame.time;
                 }
               }
               for (let i = 0; i < message.data.weaponData.length; ++i) {
@@ -680,6 +687,7 @@ class ReplayState {
       case 4: {
         if (Number.isFinite(frame.clientData?.fov)) {
           this.fov = this.messageFov ?? Number(frame.clientData.fov);
+          if (this.messageFov === null) this.messageFovTime = frame.time;
         }
         break;
       }
@@ -710,6 +718,7 @@ function decodeReplayClip(buffer) {
   const replayMap = new ReplayMap(map.name);
   replayMap.resources = map.resources;
   replayMap.scopedCrossbowShots = map.scopedCrossbowShots;
+  replayMap.unscopedCrossbowShots = map.unscopedCrossbowShots;
   for (const model of map.resources.models) {
     if (!replayMap.modelsByIndex.has(model.index)) replayMap.modelsByIndex.set(model.index, model);
   }
@@ -2001,7 +2010,15 @@ const frameReaders = {
         break;
       }
       case TE_SPRITETRAIL: {
-        r.skip(19);
+        data.start = position2();
+        data.end = position2();
+        data.modelIndex = r.s();
+        data.count = r.ub();
+        data.life = r.ub() * 0.1;
+        const trailScale = r.ub();
+        data.scale = trailScale ? trailScale * 0.1 : 1;
+        data.noise = r.ub() * 10;
+        data.speed = r.ub() * 10;
         break;
       }
       case TE_SPRITE: {
@@ -3503,13 +3520,12 @@ class Replay {
         for (let i = 0; i < frame.data.length; ++i) {
           const message = frame.data[i];
           if (message.type === SVC.EVENT || message.type === SVC.EVENT_RELIABLE) {
-            const scoped = currentMap.resources.events.find(
-              (event) => event.name.toLowerCase() === "events/crossbow2.sc"
-            );
-            if (!scoped) continue;
             const events = message.type === SVC.EVENT ? message.data.events : [message.data];
             for (const event of events) {
-              if ((event.index ?? event.eventIndex) !== scoped.index) continue;
+              const weaponEvent = currentMap.resources.events.find(
+                (item) => item.index === (event.index ?? event.eventIndex)
+              )?.name.toLowerCase();
+              if (weaponEvent !== "events/crossbow1.sc" && weaponEvent !== "events/crossbow2.sc") continue;
               const data = event.delta || event.eventData;
               let player = Number(data?.entindex) || 0;
               if (!player && event.packetIndex !== void 0) {
@@ -3517,7 +3533,8 @@ class Replay {
                 player = entityIds[event.packetIndex] ?? 0;
               }
               if (player > 0 && player <= 32) {
-                (currentMap.scopedCrossbowShots[player] ||= []).push(frame.time);
+                const timeline = weaponEvent === "events/crossbow2.sc" ? currentMap.scopedCrossbowShots : currentMap.unscopedCrossbowShots;
+                (timeline[player] ||= []).push(frame.time);
               }
             }
           } else if (message.type === SVC.SOUND || message.type === SVC.SPAWNSTATICSOUND) {
@@ -3563,6 +3580,7 @@ class Replay {
     finishChunk(r.tell(), lastFrame.time);
     for (const map of maps) {
       for (const shots of Object.values(map.scopedCrossbowShots)) shots.sort((a, b) => a - b);
+      for (const shots of Object.values(map.unscopedCrossbowShots)) shots.sort((a, b) => a - b);
     }
     return {
       length: recovered || !playback ? lastFrame.time : playback.time,
@@ -3656,11 +3674,12 @@ class Sprite {
       } else {
         frame.data = paletteToRGBA(pixels, palette);
         if (header.alphaType === 1) {
-          for (let pixel = 0; pixel < frame.data.length; pixel += 4) {
-            frame.data[pixel + 3] = Math.max(
-              frame.data[pixel],
-              frame.data[pixel + 1],
-              frame.data[pixel + 2]
+          for (let pixel = 0; pixel < pixels.length; ++pixel) {
+            const offset = pixel * 4;
+            frame.data[offset + 3] = Math.max(
+              frame.data[offset],
+              frame.data[offset + 1],
+              frame.data[offset + 2]
             );
           }
         }
@@ -3760,7 +3779,7 @@ function clone$1(a) {
   out[15] = a[15];
   return out;
 }
-function copy(out, a) {
+function copy$1(out, a) {
   out[0] = a[0];
   out[1] = a[1];
   out[2] = a[2];
@@ -3796,6 +3815,46 @@ function identity(out) {
   out[13] = 0;
   out[14] = 0;
   out[15] = 1;
+  return out;
+}
+function invert(out, a) {
+  var a00 = a[0], a01 = a[1], a02 = a[2], a03 = a[3];
+  var a10 = a[4], a11 = a[5], a12 = a[6], a13 = a[7];
+  var a20 = a[8], a21 = a[9], a22 = a[10], a23 = a[11];
+  var a30 = a[12], a31 = a[13], a32 = a[14], a33 = a[15];
+  var b00 = a00 * a11 - a01 * a10;
+  var b01 = a00 * a12 - a02 * a10;
+  var b02 = a00 * a13 - a03 * a10;
+  var b03 = a01 * a12 - a02 * a11;
+  var b04 = a01 * a13 - a03 * a11;
+  var b05 = a02 * a13 - a03 * a12;
+  var b06 = a20 * a31 - a21 * a30;
+  var b07 = a20 * a32 - a22 * a30;
+  var b08 = a20 * a33 - a23 * a30;
+  var b09 = a21 * a32 - a22 * a31;
+  var b10 = a21 * a33 - a23 * a31;
+  var b11 = a22 * a33 - a23 * a32;
+  var det = b00 * b11 - b01 * b10 + b02 * b09 + b03 * b08 - b04 * b07 + b05 * b06;
+  if (!det) {
+    return null;
+  }
+  det = 1 / det;
+  out[0] = (a11 * b11 - a12 * b10 + a13 * b09) * det;
+  out[1] = (a02 * b10 - a01 * b11 - a03 * b09) * det;
+  out[2] = (a31 * b05 - a32 * b04 + a33 * b03) * det;
+  out[3] = (a22 * b04 - a21 * b05 - a23 * b03) * det;
+  out[4] = (a12 * b08 - a10 * b11 - a13 * b07) * det;
+  out[5] = (a00 * b11 - a02 * b08 + a03 * b07) * det;
+  out[6] = (a32 * b02 - a30 * b05 - a33 * b01) * det;
+  out[7] = (a20 * b05 - a22 * b02 + a23 * b01) * det;
+  out[8] = (a10 * b10 - a11 * b08 + a13 * b06) * det;
+  out[9] = (a01 * b08 - a00 * b10 - a03 * b06) * det;
+  out[10] = (a30 * b04 - a31 * b02 + a33 * b00) * det;
+  out[11] = (a21 * b02 - a20 * b04 - a23 * b00) * det;
+  out[12] = (a11 * b07 - a10 * b09 - a12 * b06) * det;
+  out[13] = (a00 * b09 - a01 * b07 + a02 * b06) * det;
+  out[14] = (a31 * b01 - a30 * b03 - a32 * b00) * det;
+  out[15] = (a20 * b03 - a21 * b01 + a22 * b00) * det;
   return out;
 }
 function multiply(out, a, b) {
@@ -3874,26 +3933,6 @@ function translate(out, a, v) {
     out[14] = a02 * x + a12 * y + a22 * z + a[14];
     out[15] = a03 * x + a13 * y + a23 * z + a[15];
   }
-  return out;
-}
-function scale$1(out, a, v) {
-  var x = v[0], y = v[1], z = v[2];
-  out[0] = a[0] * x;
-  out[1] = a[1] * x;
-  out[2] = a[2] * x;
-  out[3] = a[3] * x;
-  out[4] = a[4] * y;
-  out[5] = a[5] * y;
-  out[6] = a[6] * y;
-  out[7] = a[7] * y;
-  out[8] = a[8] * z;
-  out[9] = a[9] * z;
-  out[10] = a[10] * z;
-  out[11] = a[11] * z;
-  out[12] = a[12];
-  out[13] = a[13];
-  out[14] = a[14];
-  out[15] = a[15];
   return out;
 }
 function rotateX(out, a, rad) {
@@ -4142,6 +4181,18 @@ function fromValues$2(x, y, z) {
   out[2] = z;
   return out;
 }
+function copy(out, a) {
+  out[0] = a[0];
+  out[1] = a[1];
+  out[2] = a[2];
+  return out;
+}
+function set(out, x, y, z) {
+  out[0] = x;
+  out[1] = y;
+  out[2] = z;
+  return out;
+}
 function add(out, a, b) {
   out[0] = a[0] + b[0];
   out[1] = a[1] + b[1];
@@ -4158,6 +4209,12 @@ function scale(out, a, b) {
   out[0] = a[0] * b;
   out[1] = a[1] * b;
   out[2] = a[2] * b;
+  return out;
+}
+function scaleAndAdd(out, a, b, scale2) {
+  out[0] = a[0] + b[0] * scale2;
+  out[1] = a[1] + b[1] * scale2;
+  out[2] = a[2] + b[2] * scale2;
   return out;
 }
 function distance(a, b) {
@@ -4197,6 +4254,15 @@ function lerp$1(out, a, b, t) {
   out[0] = ax + t * (b[0] - ax);
   out[1] = ay + t * (b[1] - ay);
   out[2] = az + t * (b[2] - az);
+  return out;
+}
+function transformMat4(out, a, m) {
+  var x = a[0], y = a[1], z = a[2];
+  var w = m[3] * x + m[7] * y + m[11] * z + m[15];
+  w = w || 1;
+  out[0] = (m[0] * x + m[4] * y + m[8] * z + m[12]) / w;
+  out[1] = (m[1] * x + m[5] * y + m[9] * z + m[13]) / w;
+  out[2] = (m[2] * x + m[6] * y + m[10] * z + m[14]) / w;
   return out;
 }
 var sub = subtract;
@@ -4484,6 +4550,8 @@ const readHeader = (r) => {
   const skinIndex = r.i();
   const bodyPartCount = r.i();
   const bodyPartIndex = r.i();
+  const attachmentCount = r.i();
+  const attachmentIndex = r.i();
   return {
     textureCount,
     textureIndex,
@@ -4497,8 +4565,24 @@ const readHeader = (r) => {
     boneControllerCount,
     boneControllerIndex,
     sequenceCount,
-    sequenceIndex
+    sequenceIndex,
+    attachmentCount,
+    attachmentIndex
   };
+};
+const readAttachments = (r, header) => {
+  const attachments = [];
+  if (!header.attachmentCount) return attachments;
+  r.seek(header.attachmentIndex);
+  for (let i = 0; i < header.attachmentCount; ++i) {
+    r.skip(32);
+    r.i();
+    const bone = r.i();
+    const origin = [r.f(), r.f(), r.f()];
+    r.skip(9 * 4);
+    attachments.push({ bone, origin });
+  }
+  return attachments;
 };
 const readVec3 = (r) => fromValues$2(r.f(), r.f(), r.f());
 const angleQuaternion = (angles) => {
@@ -4662,12 +4746,13 @@ const triangulateCommands = (r, vertexPositions, normals, texture, sourceVertexB
   };
 };
 class StudioModel {
-  constructor(textures, bodyParts, bones, sequences, boneControllers, source) {
+  constructor(textures, bodyParts, bones, sequences, boneControllers, attachments, source) {
     this.textures = textures;
     this.bodyParts = bodyParts;
     this.bones = bones;
     this.sequences = sequences;
     this.boneControllers = boneControllers;
+    this.attachments = attachments;
     this.source = source;
   }
   getSequenceInfo(index) {
@@ -4927,6 +5012,7 @@ class StudioModel {
     for (let i = 0; i < skinCount; ++i) skinReferences.push(skinReader.s());
     const bones = readBones(r, header);
     const boneControllers = readBoneControllers(r, header);
+    const attachments = readAttachments(r, header);
     const sequences = readSequences(r, header);
     const bodyParts = [];
     r.seek(header.bodyPartIndex);
@@ -4995,7 +5081,7 @@ class StudioModel {
       }
       bodyParts.push({ name: bodyPartRecord.name, base: bodyPartRecord.base, models });
     }
-    return new StudioModel(textures, bodyParts, bones, sequences, boneControllers, buffer);
+    return new StudioModel(textures, bodyParts, bones, sequences, boneControllers, attachments, buffer);
   }
 }
 const pendingBinaryGets = /* @__PURE__ */ new Map();
@@ -5880,6 +5966,8 @@ class Loader {
       "sprites/muzzleflash1.spr",
       "sprites/muzzleflash2.spr",
       "sprites/muzzleflash3.spr",
+      "sprites/hotglow.spr",
+      "sprites/smoke.spr",
       "sprites/richo1.spr",
       "sprites/spark1.spr"
     ]) {
@@ -6665,17 +6753,28 @@ function resolveZoomFov(defaultFov, recordedFov) {
   const fov = Number(recordedFov);
   return Number.isFinite(fov) && fov > 0 && fov < 60 ? fov : defaultFov;
 }
-function nearScopedCrossbowShot(shots, time) {
-  const earliest = time - 0.1;
-  const latest = time + 0.18;
+function scopedCrossbowZoomActive(scopedShots, unscopedShots, time) {
+  const lastAtOrBefore = (shots) => {
+    let low = 0;
+    let high = shots.length;
+    while (low < high) {
+      const middle = low + high >>> 1;
+      if (shots[middle] <= time) low = middle + 1;
+      else high = middle;
+    }
+    return low > 0 ? shots[low - 1] : -Infinity;
+  };
+  return lastAtOrBefore(scopedShots) > lastAtOrBefore(unscopedShots);
+}
+function lastScopedCrossbowShot(shots, time) {
   let low = 0;
   let high = shots.length;
   while (low < high) {
     const middle = low + high >>> 1;
-    if (shots[middle] < earliest) low = middle + 1;
+    if (shots[middle] <= time) low = middle + 1;
     else high = middle;
   }
-  return low < shots.length && shots[low] <= latest;
+  return low > 0 ? shots[low - 1] : -Infinity;
 }
 const EVENT_SOUNDS = {
   "shotgun1.sc": ["weapons/sbarrel1.wav"],
@@ -6698,6 +6797,17 @@ const EVENT_SOUNDS = {
   "firehornet.sc": ["agrunt/ag_fire1.wav", "agrunt/ag_fire2.wav", "agrunt/ag_fire3.wav"]
 };
 const normalizeSoundName = (name) => name.replace(/\\/g, "/").replace(/^sound\//i, "").toLowerCase();
+const getWeaponMuzzlePosition = (origin, angles, forwardOffset, rightOffset, worldUpOffset) => {
+  const pitch = (Number(angles[0]) || 0) * Math.PI / 180;
+  const yaw = (Number(angles[1]) || 0) * Math.PI / 180;
+  const forward = [Math.cos(pitch) * Math.cos(yaw), Math.cos(pitch) * Math.sin(yaw), -Math.sin(pitch)];
+  const right = [Math.sin(yaw), -Math.cos(yaw), 0];
+  return [
+    origin[0] + forward[0] * forwardOffset + right[0] * rightOffset,
+    origin[1] + forward[1] * forwardOffset + right[1] * rightOffset,
+    origin[2] + forward[2] * forwardOffset + worldUpOffset
+  ];
+};
 const SND_STOP = 1 << 5;
 const SND_CHANGE_VOL = 1 << 6;
 const SND_CHANGE_PITCH = 1 << 7;
@@ -6820,7 +6930,9 @@ const updateGame = (game, state, dt) => {
   }
   const isHltv = Boolean(game.player.replay?.isHltv);
   const map = game.player.replay?.maps[game.player.currentMap];
-  const recordedFov = isHltv ? observedEntity?.fov ?? state.playerHud[viewEntity]?.fov ?? (viewEntity === state.viewEntity ? state.messageFov : void 0) : state.fov;
+  const playerFov = state.playerHud[viewEntity]?.fov;
+  const explicitHltvFov = playerFov !== void 0 && Number.isFinite(state.playerHud[viewEntity]?.fovUpdatedAt) ? playerFov : viewEntity === state.viewEntity && Number.isFinite(state.messageFovTime) ? state.messageFov ?? void 0 : void 0;
+  const recordedFov = isHltv ? explicitHltvFov ?? observedEntity?.fov : state.fov;
   const modelResources = map?.resources?.models || [];
   const renderEntity = (entity, index, isStatic = false) => {
     if (!entity || !entity.modelindex || game.followsPlayer && !isStatic && index === viewEntity) return [];
@@ -6887,8 +6999,8 @@ const updateGame = (game, state, dt) => {
     let deathSequences = [];
     if (isDeadCorpse || deathEvent) {
       const deathSequenceCache = game.deathSequenceCache ||= /* @__PURE__ */ new Map();
-      deathSequences = deathSequenceCache.get(model);
-      if (!deathSequences) {
+      deathSequences = deathSequenceCache.get(model) || [];
+      if (!deathSequences.length) {
         deathSequences = game.studioScene.getSequences(model).map((info, index2) => ({ info, index: index2, name: String(info.name || "").toLowerCase() })).filter(
           ({ info, name }) => info.frameCount > 1 && info.fps > 0 && (/^(death|die|crouch_die|crouch_death)(?:\d|_|$)/.test(name) || /^(head|gut|left|right|back)(?:\d|$)/.test(name))
         );
@@ -6896,9 +7008,6 @@ const updateGame = (game, state, dt) => {
       }
     }
     if (isDeadCorpse && !deathEvent && deathSequences.length) {
-      // Corpse that already existed when the demo started: there is no death event for it,
-      // and the player entity in this slot may be alive (running/jumping). Never borrow
-      // the live player's pose; lay the corpse down in the final frame of a death sequence.
       const ownSequence = Number(entity.sequence) || 0;
       const ownIsDeath = deathSequences.some((item) => item.index === ownSequence);
       const seed = (Math.imul(index + 1, 2654435761) ^ playerSlot * 73244475) >>> 0;
@@ -6925,9 +7034,9 @@ const updateGame = (game, state, dt) => {
     let gaitYaw = Number(cached?.gaitYaw ?? targetAngles[1]);
     let bodyYaw = 0;
     if (gaitInfo && gaitInfo.frameCount > 1 && gaitDt > 0) {
-      let moveX = gaitOrigin[0] - (cached?.networkOrigin?.[0] ?? gaitOrigin[0]);
-      let moveY = gaitOrigin[1] - (cached?.networkOrigin?.[1] ?? gaitOrigin[1]);
-      let moveZ = gaitOrigin[2] - (cached?.networkOrigin?.[2] ?? gaitOrigin[2]);
+      let moveX = targetOrigin[0] - (cached?.networkOrigin?.[0] ?? targetOrigin[0]);
+      let moveY = targetOrigin[1] - (cached?.networkOrigin?.[1] ?? targetOrigin[1]);
+      let moveZ = targetOrigin[2] - (cached?.networkOrigin?.[2] ?? targetOrigin[2]);
       let movement = Math.hypot(moveX, moveY, moveZ);
       if (gaitDt <= 0 || movement / gaitDt < 5) {
         movement = 0;
@@ -6981,7 +7090,7 @@ const updateGame = (game, state, dt) => {
       gaitAnimationStartedAt,
       gaitFrame,
       gaitTime,
-      networkOrigin: gaitOrigin
+      networkOrigin: targetOrigin
     };
     if (!isStatic) game.presentation.entities.set(index, presentation);
     const weaponResource = map?.modelsByIndex.get(entity.weaponmodel);
@@ -7065,7 +7174,11 @@ const updateGame = (game, state, dt) => {
   const hudWeaponKnown = hltv && Number.isFinite(playerHud?.currentWeapon);
   const weaponId = hltv ? (hudWeaponKnown ? Number(playerHud?.currentWeapon) : 0) || weaponIdsByModel[observedWeaponName] || 0 : state.currentWeapon || client.m_iId || 0;
   const scopedShots = map?.scopedCrossbowShots[viewEntity];
-  const shotZoom = isHltv && recordedFov == null && weaponId === 6 && scopedShots && nearScopedCrossbowShot(scopedShots, game.player.currentTime);
+  const unscopedShots = map?.unscopedCrossbowShots[viewEntity];
+  const inferredCrossbowZoom = isHltv && weaponId === 6 && scopedShots && scopedCrossbowZoomActive(scopedShots, unscopedShots || [], game.player.currentTime);
+  const lastScopedShot = scopedShots ? lastScopedCrossbowShot(scopedShots, game.player.currentTime) : -Infinity;
+  const explicitFovIsStale = lastScopedShot > -Infinity && (state.playerHud[viewEntity]?.fovUpdatedAt ?? state.messageFovTime ?? -Infinity) < lastScopedShot;
+  const shotZoom = inferredCrossbowZoom && (explicitHltvFov == null || explicitFovIsStale);
   const resolvedFov = resolveZoomFov(game.view.values.fov, shotZoom ? 20 : recordedFov);
   game.camera.setHorizontalFov(game.followsPlayer ? resolvedFov : game.view.values.fov);
   const reserveAmmoFields = {
@@ -7207,7 +7320,10 @@ const updateGame = (game, state, dt) => {
       fov: game.view.values.viewModelFov,
       origin: [game.camera.position[0], game.camera.position[1], game.camera.position[2]],
       angles: [
-        game.camera.rotation[0] * 180 / Math.PI,
+        // Camera pitch is positive when looking down, while studio entity
+        // pitch uses the opposite sign. Keep the viewmodel's forward axis
+        // aligned with the camera when aiming vertically.
+        -game.camera.rotation[0] * 180 / Math.PI,
         game.camera.rotation[1] * 180 / Math.PI,
         0
       ],
@@ -7392,10 +7508,10 @@ class ReplayPlayer {
     this.events.emit("stop", this.currentTime);
   }
   speedUp() {
-    this.speed = Math.min(this.speed * 2, 4);
+    this.speed = Math.min(this.speed * 2, 8);
   }
   speedDown() {
-    this.speed = Math.max(this.speed / 2, 0.25);
+    this.speed = Math.max(this.speed / 2, 0.0625);
   }
   seek(value, silent = false) {
     if (!this.replay) return;
@@ -7471,6 +7587,58 @@ class ReplayPlayer {
       ...extra
     });
   }
+  spawnSpriteTrail(model, start, end, time, count, life, size, amplitude, speed, renderamt = 255) {
+    const delta = [end[0] - start[0], end[1] - start[1], end[2] - start[2]];
+    const distance2 = Math.hypot(...delta);
+    const direction = distance2 > 1e-3 ? delta.map((value) => value / distance2) : [0, 0, 1];
+    const frameCount = Math.max(1, this.game.worldScene.getSpriteFrameCount(model));
+    const total = Math.max(0, Math.min(128, Math.trunc(count)));
+    for (let index = 0; index < total; ++index) {
+      const seed = (Math.trunc(time * 1e3) + index * 131 + total * 977) * 12.9898;
+      let randomIndex = 0;
+      const random = (minimum, maximum) => {
+        const value = Math.sin(seed + ++randomIndex * 78.233) * 43758.5453;
+        const fraction2 = value - Math.floor(value);
+        return minimum + (maximum - minimum) * fraction2;
+      };
+      const fraction = total > 1 ? index / (total - 1) : 0;
+      const origin = start.map((value, axis) => value + delta[axis] * fraction);
+      const velocity = direction.map((value) => value * speed + random(-127, 128) * amplitude / 256);
+      const randomLife = Math.max(0, random(0, 4));
+      const particleLife = Math.max(0.05, life) + randomLife;
+      const fadeDuration = Math.min(0.5, particleLife);
+      const fadeDelay = particleLife - fadeDuration;
+      this.spawnSpriteEffect(model, origin, time, particleLife, {
+        frame: Math.floor(random(0, frameCount)),
+        scale: size,
+        renderamt,
+        // Additive sprites retain depth testing; GoldSrc kRenderGlow does not.
+        rendermode: 5,
+        velocity,
+        gravity: 400,
+        collideWorld: true,
+        fadeOut: true,
+        fadeOutDelay: fadeDelay,
+        fadeOutDuration: fadeDuration,
+        initialRenderAmt: renderamt
+      });
+    }
+  }
+  spawnGaussGlow(origin, time, scale2, brightness, life) {
+    const hold = Math.max(0, life);
+    const totalLife = Math.max(0.05, hold);
+    const fadeDuration = Math.min(0.3, totalLife);
+    const alpha = Math.max(0, Math.min(255, brightness));
+    this.spawnSpriteEffect("sprites/hotglow.spr", origin, time, totalLife, {
+      scale: scale2,
+      renderamt: alpha,
+      rendermode: 3,
+      fadeOut: true,
+      fadeOutDelay: totalLife - fadeDuration,
+      fadeOutDuration: fadeDuration,
+      initialRenderAmt: alpha
+    });
+  }
   spawnBeamEffect(start, end, time, life, extra = {}) {
     if (Math.hypot(end[0] - start[0], end[1] - start[1], end[2] - start[2]) < 0.01) {
       return;
@@ -7540,20 +7708,15 @@ class ReplayPlayer {
     );
   }
   addWeaponEventEffects(eventName, data, entity, eventOrigin, isViewEntity, time) {
-    if (this.game.followsPlayer && this.replay?.isHltv && !isViewEntity) return;
+    if (eventName !== "gauss.sc" && this.game.followsPlayer && this.replay?.isHltv && !isViewEntity) return;
     const muzzleEvents = /* @__PURE__ */ new Set([
       "glock1.sc",
       "glock2.sc",
       "shotgun1.sc",
       "shotgun2.sc",
       "mp5.sc",
-      "mp52.sc",
       "python.sc",
-      "gauss.sc",
-      "rpg.sc",
-      "crossbow1.sc",
-      "crossbow2.sc",
-      "firehornet.sc"
+      "gauss.sc"
     ]);
     if (!muzzleEvents.has(eventName)) return;
     const source = this.state.entities[entity];
@@ -7568,33 +7731,42 @@ class ReplayPlayer {
     ];
     const pitch = angles[0] * Math.PI / 180;
     const yaw = angles[1] * Math.PI / 180;
-    const forward = [
-      Math.cos(pitch) * Math.cos(yaw),
-      Math.cos(pitch) * Math.sin(yaw),
-      -Math.sin(pitch)
+    const forward = [Math.cos(pitch) * Math.cos(yaw), Math.cos(pitch) * Math.sin(yaw), -Math.sin(pitch)];
+    const isDucking = Number(data.ducking ?? source?.ducking) === 1;
+    const viewHeight = isDucking ? 12 : 28;
+    const gaussSource = [
+      eventOrigin[0],
+      eventOrigin[1],
+      eventOrigin[2] + viewHeight
     ];
-    const right = [Math.sin(yaw), -Math.cos(yaw), 0];
-    const base = isViewEntity ? this.game.camera.position : eventOrigin;
-    const muzzle = [
-      base[0] + forward[0] * (isViewEntity ? 28 : 22) + right[0] * (isViewEntity ? 6 : 0),
-      base[1] + forward[1] * (isViewEntity ? 28 : 22) + right[1] * (isViewEntity ? 6 : 0),
-      base[2] + forward[2] * (isViewEntity ? 28 : 22) + (isViewEntity ? -4 : 30)
-    ];
+    const viewModelMuzzle = isViewEntity ? this.game.studioScene.getViewModelAttachment(
+      this.game.viewModelEntity,
+      this.game.camera,
+      0
+    ) : void 0;
+    const muzzle = isViewEntity ? viewModelMuzzle || getWeaponMuzzlePosition(this.game.camera.position, angles, 18, 0, -2) : getWeaponMuzzlePosition(gaussSource, angles, 22, 0, 0);
     const seed = Math.abs(Math.trunc(time * 1e3));
-    this.spawnSpriteEffect(
-      `sprites/muzzleflash${seed % 4 || ""}.spr`,
-      muzzle,
-      time,
-      0.1,
-      {
-        scale: isViewEntity ? 0.18 : 0.12,
-        frame: seed % 4,
-        renderamt: 235,
-        rendermode: 5,
-        angles: [0, 0, seed % 360],
-        fadeOut: true
-      }
-    );
+    if (eventName !== "gauss.sc") {
+      const muzzleSprite = `sprites/muzzleflash${seed % 4 || ""}.spr`;
+      this.spawnSpriteEffect(
+        muzzleSprite,
+        muzzle,
+        time,
+        0.1,
+        {
+          scale: isViewEntity ? 0.18 : 0.12,
+          frame: 0,
+          frameRate: 20,
+          loopAnimation: false,
+          renderamt: 235,
+          rendermode: 5,
+          angles: [0, 0, seed % 360],
+          followViewMuzzle: isViewEntity,
+          followMuzzleEntity: isViewEntity ? 0 : entity,
+          fadeOut: true
+        }
+      );
+    }
     const hitscanEvents = /* @__PURE__ */ new Set([
       "glock1.sc",
       "glock2.sc",
@@ -7605,20 +7777,124 @@ class ReplayPlayer {
       "gauss.sc"
     ]);
     if (hitscanEvents.has(eventName)) {
-      const distance2 = eventName === "gauss.sc" ? 4096 : 2048;
+      const distance2 = eventName === "gauss.sc" ? 8192 : 2048;
+      const shotSource = eventName === "gauss.sc" ? gaussSource : muzzle;
       const end = [
-        muzzle[0] + forward[0] * distance2,
-        muzzle[1] + forward[1] * distance2,
-        muzzle[2] + forward[2] * distance2
+        shotSource[0] + forward[0] * distance2,
+        shotSource[1] + forward[1] * distance2,
+        shotSource[2] + forward[2] * distance2
       ];
-      const clippedEnd = this.game.worldScene.traceLine(muzzle, end);
       if (eventName === "gauss.sc") {
-        this.spawnBeamEffect(muzzle, clippedEnd, time, 0.12, {
-          width: 3.5,
-          color: [120, 185, 255],
-          brightness: 255
-        });
+        const primaryFire = Boolean(Number(data.bparam1));
+        const beamColor = primaryFire ? [255, 128, 0] : [255, 255, 255];
+        let traceStart = [...gaussSource];
+        let beamStart = [...muzzle];
+        let direction = [...forward];
+        let damage = Math.max(0, Number(data.fparam1) || 0);
+        for (let hitIndex = 0; hitIndex < 10; ++hitIndex) {
+          const beamEnd = traceStart.map((value, axis) => value + direction[axis] * distance2);
+          const trace = this.game.worldScene.traceLineWithNormal(traceStart, beamEnd);
+          const beamBrightness = primaryFire ? 128 : Math.max(0, Math.min(255, damage));
+          this.spawnBeamEffect(beamStart, trace.position, time, 0.1, {
+            model: "sprites/smoke.spr",
+            // GoldSrc scrolls smoke along the beam instead of stretching one
+            // tiny sprite over thousands of world units.
+            beamTextureOffset: 0,
+            frameRate: 50,
+            loopAnimation: false,
+            width: primaryFire ? 2 : 5,
+            color: beamColor,
+            brightness: beamBrightness,
+            // GoldSrc beams keep their brightness constant until their die time.
+            fadeOut: false
+          });
+          if (!trace.hit || damage <= 10) break;
+          const incidence = Math.max(0, Math.min(1, -(trace.normal[0] * direction[0] + trace.normal[1] * direction[1] + trace.normal[2] * direction[2])));
+          if (incidence < 0.5) {
+            this.spawnGaussGlow(
+              trace.position,
+              time,
+              0.2,
+              damage * incidence,
+              damage * incidence * 0.05
+            );
+            const trailEnd = trace.position.map((value, axis) => value + trace.normal[axis]);
+            this.spawnSpriteTrail(
+              "sprites/hotglow.spr",
+              trace.position,
+              trailEnd,
+              time,
+              3,
+              0.1,
+              0.15,
+              100,
+              100
+            );
+            direction = direction.map((value, axis) => value + 2 * incidence * trace.normal[axis]);
+            const reflectedLength = Math.hypot(...direction) || 1;
+            direction = direction.map((value) => value / reflectedLength);
+            traceStart = trace.position.map((value, axis) => value + direction[axis] * 8);
+            beamStart = [...traceStart];
+            damage *= 1 - incidence;
+            continue;
+          }
+          if (primaryFire) {
+            this.spawnGaussGlow(trace.position, time, 0.2, 200, 0.3);
+            const trailEnd = trace.position.map((value, axis) => value + trace.normal[axis]);
+            this.spawnSpriteTrail(
+              "sprites/hotglow.spr",
+              trace.position,
+              trailEnd,
+              time,
+              8,
+              0.6,
+              0.15,
+              100,
+              100
+            );
+            break;
+          }
+          const insideStart = trace.position.map((value, axis) => value + direction[axis] * 8);
+          const farTrace = this.game.worldScene.traceLineWithNormal(insideStart, beamEnd);
+          const exitTrace = farTrace.hit ? this.game.worldScene.traceLineWithNormal(farTrace.position, trace.position) : farTrace;
+          const penetration = Math.hypot(
+            exitTrace.position[0] - trace.position[0],
+            exitTrace.position[1] - trace.position[1],
+            exitTrace.position[2] - trace.position[2]
+          );
+          const entryTrailEnd = trace.position.map((value, axis) => value - direction[axis]);
+          this.spawnSpriteTrail(
+            "sprites/hotglow.spr",
+            trace.position,
+            entryTrailEnd,
+            time,
+            3,
+            0.1,
+            0.15,
+            100,
+            100
+          );
+          if (!farTrace.hit || !exitTrace.hit || penetration >= damage) break;
+          damage -= penetration;
+          const exit = exitTrace.position;
+          this.spawnGaussGlow(exit, time, 0.1, damage, 6);
+          const exitTrailEnd = exit.map((value, axis) => value - direction[axis]);
+          this.spawnSpriteTrail(
+            "sprites/hotglow.spr",
+            exit,
+            exitTrailEnd,
+            time,
+            Math.trunc(damage * 0.3),
+            0.1,
+            0.15,
+            100,
+            40
+          );
+          traceStart = exit.map((value, axis) => value + direction[axis]);
+          beamStart = [...traceStart];
+        }
       } else {
+        const clippedEnd = this.game.worldScene.traceLine(muzzle, end);
         this.spawnMovingTracer(muzzle, clippedEnd, time);
       }
     }
@@ -7630,7 +7906,7 @@ class ReplayPlayer {
     if (!resource) return;
     const eventName = resource.name.replace(/\\/g, "/").split("/").pop()?.toLowerCase();
     const candidates = eventName ? EVENT_SOUNDS[eventName] : void 0;
-    if (!candidates?.length) return;
+    if (!candidates?.length && eventName !== "gaussspin.sc") return;
     const eventIndex = event.index ?? event.eventIndex;
     const data = event.delta || event.eventData || {};
     const eventTime = time + Math.max(0, Number(event.delay ?? event.fireTime) || 0);
@@ -7639,6 +7915,11 @@ class ReplayPlayer {
     const packetEntities = this.state.entities.map((entity2, index) => entity2 && index > 0 ? index : -1).filter((index) => index > 0);
     const entity = Number(data.entindex) || (event.packetIndex === void 0 ? 0 : packetEntities[event.packetIndex] || 0);
     const sourceEntity = this.state.entities[entity];
+    if (eventName === "gauss.sc" && Number(data.bparam2)) {
+      const spin = this.findSound("ambience/pulsemachine.wav");
+      if (spin) this.game.soundSystem.alter(spin, 1, entity, { stop: true });
+      return;
+    }
     const origin = [
       Number(data["origin[0]"]) || Number(sourceEntity?.["origin[0]"]) || 0,
       Number(data["origin[1]"]) || Number(sourceEntity?.["origin[1]"]) || 0,
@@ -7704,8 +7985,14 @@ class ReplayPlayer {
     };
     if (eventName === "gaussspin.sc") {
       const pitch2 = Math.max(50, Math.min(255, Number(data.iparam1) || 100));
-      if (!this.game.soundSystem.isPlaying(1, entity)) {
-        const spin = this.findSound("ambience/pulsemachine.wav");
+      const changesPitchOnly = Boolean(Number(data.bparam1));
+      const spin = this.findSound("ambience/pulsemachine.wav");
+      if (changesPitchOnly) {
+        if (spin) this.game.soundSystem.alter(spin, 1, entity, {
+          playbackRate: pitch2 / 100,
+          volume: spatialVolume
+        });
+      } else {
         if (spin) {
           this.game.soundSystem.play(
             spin,
@@ -7716,14 +8003,8 @@ class ReplayPlayer {
             entity
           );
         }
-      } else {
-        this.game.soundSystem.setPlaybackRate(1, pitch2 / 100, entity);
-        this.game.soundSystem.setChannelVolume(1, spatialVolume, entity);
       }
       return;
-    }
-    if (eventName === "gauss.sc") {
-      this.game.soundSystem.stop(1, entity);
     }
     if (eventName === "egon_fire.sc") {
       const wide = Number(data.iparam2) === 1;
@@ -8077,6 +8358,21 @@ class ReplayPlayer {
         }
         break;
       }
+      case 15: {
+        const model = resourceName(message.modelIndex) || "sprites/hotglow.spr";
+        this.spawnSpriteTrail(
+          model,
+          message.start || message.origin || [0, 0, 0],
+          message.end || message.start || [0, 0, 0],
+          time,
+          Number(message.count) || 0,
+          Number(message.life) || 0,
+          Number(message.scale) || 1,
+          Number(message.noise) || 0,
+          Number(message.speed) || 0
+        );
+        break;
+      }
       case 17:
         spawn(resourceName(message.modelIndex), 1, {
           scale: Math.max(0.01, message.scale),
@@ -8100,12 +8396,19 @@ class ReplayPlayer {
         });
         break;
       case 23:
-        spawn(resourceName(message.modelIndex), Math.max(message.life, 0.1), {
-          scale: Math.max(0.01, message.scale),
-          rendermode: 3,
-          renderamt: message.brightness,
-          frameRate: 10
-        });
+        {
+          const life = Math.max(Number(message.life) || 0, 0.1);
+          const brightness = Math.max(0, Math.min(255, Number(message.brightness) || 0));
+          spawn(resourceName(message.modelIndex), life + 2, {
+            scale: Math.max(0.01, message.scale),
+            rendermode: 3,
+            renderamt: brightness,
+            initialRenderAmt: brightness,
+            fadeOut: true,
+            fadeOutDelay: life,
+            fadeOutDuration: 2
+          });
+        }
         break;
       case 30:
         this.spawnBeamEffect(message.start, message.end, time, Math.max(message.life, 0.05), {
@@ -8198,7 +8501,11 @@ class ReplayPlayer {
       case 22:
         spawn(resourceName(message.modelIndex), Math.max(message.life, 0.1), {
           followEntity: message.entityIndex,
-          scale: Math.max(0.05, message.width / 16),
+          beamFollowController: true,
+          followTrailPosition: null,
+          followTrailLife: Math.max(message.life, 0.1),
+          beamWidth: Math.max(0.5, Number(message.width) * 2),
+          scale: 1,
           rendermode: 5,
           rendercolor: message.color,
           renderamt: message.brightness
@@ -8344,18 +8651,95 @@ class ReplayPlayer {
     }
   }
   updateTempEntities(time, dt) {
-    this.game.tempEntities = this.game.tempEntities.filter((entity) => {
+    const followSegments = [];
+    const activeEntities = this.game.tempEntities.filter((entity) => {
       if (entity.expiresAt <= time) return false;
       const age = Math.max(0, time - entity.createdAt);
+      if (entity.followViewMuzzle) {
+        const attachment = this.game.studioScene.getViewModelAttachment(
+          this.game.viewModelEntity,
+          this.game.camera,
+          0
+        );
+        if (attachment) {
+          entity.origin = attachment;
+        } else {
+          const angles = this.game.camera.rotation.map((value) => value * 180 / Math.PI);
+          entity.origin = getWeaponMuzzlePosition(this.game.camera.position, angles, 18, 0, -2);
+        }
+      } else if (entity.followMuzzleEntity) {
+        const target = this.state.entities[entity.followMuzzleEntity];
+        if (!target) return false;
+        const rawPitch = Number(target["angles[0]"]) || 0;
+        const wrappedPitch = ((rawPitch + 180) % 360 + 360) % 360 - 180;
+        const angles = [
+          wrappedPitch * -3,
+          Number(target["angles[1]"]) || 0,
+          Number(target["angles[2]"]) || 0
+        ];
+        const viewHeight = Number(target.ducking) === 1 ? 12 : 28;
+        const origin = [
+          Number(target["origin[0]"]) || 0,
+          Number(target["origin[1]"]) || 0,
+          (Number(target["origin[2]"]) || 0) + viewHeight
+        ];
+        entity.origin = getWeaponMuzzlePosition(origin, angles, 22, 0, 0);
+      }
       if (entity.followEntity) {
         const target = this.state.entities[entity.followEntity];
-        if (target) {
-          entity.origin = [
-            target["origin[0]"] || 0,
-            target["origin[1]"] || 0,
-            target["origin[2]"] || 0
-          ];
+        if (!target) return false;
+        const nextOrigin = [
+          Number(target["origin[0]"]) || 0,
+          Number(target["origin[1]"]) || 0,
+          Number(target["origin[2]"]) || 0
+        ];
+        if (entity.beamFollowController) {
+          const previous = entity.followTrailPosition;
+          const distance2 = previous ? Math.hypot(
+            nextOrigin[0] - previous[0],
+            nextOrigin[1] - previous[1],
+            nextOrigin[2] - previous[2]
+          ) : 0;
+          if (previous && distance2 >= 8) {
+            const life = Math.max(0.1, Number(entity.followTrailLife) || 1);
+            const inverseDistance = 1 / distance2;
+            const direction = [
+              (nextOrigin[0] - previous[0]) * inverseDistance,
+              (nextOrigin[1] - previous[1]) * inverseDistance,
+              (nextOrigin[2] - previous[2]) * inverseDistance
+            ];
+            const overlap = 2;
+            followSegments.push({
+              model: entity.model,
+              origin: [
+                (previous[0] + nextOrigin[0]) * 0.5,
+                (previous[1] + nextOrigin[1]) * 0.5,
+                (previous[2] + nextOrigin[2]) * 0.5
+              ],
+              angles: [0, 0, 0],
+              frame: 0,
+              sequence: 0,
+              beamStart: previous.map((value, axis) => value - direction[axis] * overlap),
+              beamEnd: nextOrigin.map((value, axis) => value + direction[axis] * overlap),
+              beamWidth: entity.beamWidth,
+              rendercolor: entity.rendercolor,
+              renderamt: entity.renderamt,
+              initialRenderAmt: entity.renderamt,
+              frameRate: 1,
+              rendermode: 5,
+              scale: 1,
+              createdAt: time,
+              expiresAt: time + life,
+              fadeOut: true,
+              fadeOutDelay: 0,
+              fadeOutDuration: life
+            });
+            entity.followTrailPosition = nextOrigin;
+          } else if (!previous) {
+            entity.followTrailPosition = nextOrigin;
+          }
         }
+        entity.origin = nextOrigin;
       } else if (entity.velocity) {
         const previous = [...entity.origin];
         const next = [
@@ -8402,11 +8786,16 @@ class ReplayPlayer {
       }
       if (entity.frameRate) entity.frame = age * entity.frameRate;
       if (entity.fadeOut && Number.isFinite(entity.expiresAt)) {
-        const duration = Math.max(entity.expiresAt - entity.createdAt, 1e-3);
-        entity.renderamt = Math.max(0, (entity.initialRenderAmt ?? entity.renderamt ?? 255) * (1 - age / duration));
-        if (entity.initialRenderAmt === void 0) {
-          entity.initialRenderAmt = entity.renderamt / Math.max(1 - age / duration, 1e-3);
-        }
+        const fadeStart = Math.max(0, Number(entity.fadeOutDelay) || 0);
+        const fadeDuration = Math.max(
+          1e-3,
+          Number(entity.fadeOutDuration) || entity.expiresAt - entity.createdAt - fadeStart
+        );
+        const fadeProgress = Math.min(1, Math.max(0, (age - fadeStart) / fadeDuration));
+        entity.renderamt = Math.max(
+          0,
+          (Number(entity.initialRenderAmt) || Number(entity.renderamt) || 255) * (1 - fadeProgress)
+        );
       }
       if (entity.xashParticleFade && Number.isFinite(entity.expiresAt)) {
         entity.renderamt = Math.min(255, Math.max(0, (entity.expiresAt - time) * 16 * 255));
@@ -8417,6 +8806,7 @@ class ReplayPlayer {
       }
       return true;
     });
+    this.game.tempEntities = activeEntities.concat(followSegments);
   }
   update(dt) {
     if (!this.replay || !this.isPlaying || this.isPaused) {
@@ -9125,7 +9515,20 @@ class WorldScene {
     this.glowCacheEvictions = 0;
     this.opaqueEntityScratch = [];
     this.transparentEntityScratch = [];
+    this.deferredTransparentEntities = [];
     this.transparentDistanceScratch = [];
+    this.bvhMin = new Float32Array(0);
+    this.bvhMax = new Float32Array(0);
+    this.bvhLeft = new Int32Array(0);
+    this.bvhRight = new Int32Array(0);
+    this.bvhLeafStart = new Int32Array(0);
+    this.bvhLeafCount = new Int32Array(0);
+    this.bvhOrder = new Int32Array(0);
+    this.bvhVertices = new Float32Array(0);
+    this.bvhNodeCount = 0;
+    this.bvhHitT = 1;
+    this.bvhHitTriangle = -1;
+    this.bvhStack = new Int32Array(256);
     this.buffer = params.buffer;
     this.beamBuffer = params.beamBuffer;
     this.context = params.context;
@@ -9187,6 +9590,10 @@ class WorldScene {
     ].map(Number);
     return components.some((value) => Number.isFinite(value) && value !== 0) ? components : [255, 255, 255];
   }
+  getAdditiveColor(entity) {
+    const amount = Math.max(0, Math.min(255, Number(entity.renderamt ?? 255))) / 255;
+    return this.getRenderColor(entity).map((channel) => channel * amount);
+  }
   getSpriteTexture(name, frame, loop = true) {
     const normalizedName = normalizeAssetPath(name);
     const sprite = this.sprites[normalizedName];
@@ -9203,10 +9610,86 @@ class WorldScene {
   getSpriteFrameCount(name) {
     return this.getSprite(name)?.frames.length || 0;
   }
+  getSpriteCameraAxes(camera) {
+    const worldFromView = invert(create$4(), camera.viewMatrix);
+    if (!worldFromView) {
+      return { right: fromValues$2(0, -1, 0), up: fromValues$2(0, 0, 1) };
+    }
+    return {
+      right: normalize$2(create$3(), [worldFromView[0], worldFromView[1], worldFromView[2]]),
+      up: normalize$2(create$3(), [worldFromView[4], worldFromView[5], worldFromView[6]])
+    };
+  }
+  setSpriteModelMatrix(entity, sprite, texture, camera, cameraAxes) {
+    const right = clone(cameraAxes.right);
+    const up = clone(cameraAxes.up);
+    const origin = entity.origin || [0, 0, 0];
+    const entityAngles = entity.angles || [0, 0, 0];
+    const scale$1 = Number(entity.scale) || 1;
+    switch (sprite.header.type) {
+      case SpriteType.VP_PARALLEL_UPRIGHT: {
+        const horizontalRight = fromValues$2(right[0], right[1], 0);
+        if (length(horizontalRight) > 1e-3) normalize$2(horizontalRight, horizontalRight);
+        copy(right, horizontalRight);
+        set(up, 0, 0, 1);
+        break;
+      }
+      case SpriteType.FACING_UPRIGHT: {
+        const toCamera = fromValues$2(camera.position[0] - origin[0], camera.position[1] - origin[1], 0);
+        if (length(toCamera) > 1e-3) {
+          normalize$2(toCamera, toCamera);
+          set(right, -toCamera[1], toCamera[0], 0);
+        }
+        set(up, 0, 0, 1);
+        break;
+      }
+      case SpriteType.ORIENTED: {
+        const pitch = (Number(entityAngles[0]) || 0) * Math.PI / 180;
+        const yaw = (Number(entityAngles[1]) || 0) * Math.PI / 180;
+        const roll = (Number(entityAngles[2]) || 0) * Math.PI / 180;
+        const sp = Math.sin(pitch), cp = Math.cos(pitch);
+        const sy = Math.sin(yaw), cy = Math.cos(yaw);
+        const sr = Math.sin(roll), cr = Math.cos(roll);
+        set(right, -sr * sp * cy + cr * sy, -sr * sp * sy - cr * cy, -sr * cp);
+        set(up, cr * sp * cy + sr * sy, cr * sp * sy - sr * cy, cr * cp);
+        break;
+      }
+      case SpriteType.VP_PARALLEL_ORIENTED: {
+        const roll = (Number(entityAngles[2]) || 0) * Math.PI / 180;
+        const sr = Math.sin(roll), cr = Math.cos(roll);
+        const rotatedRight = scale(create$3(), right, cr);
+        scaleAndAdd(rotatedRight, rotatedRight, up, sr);
+        const rotatedUp = scale(create$3(), up, cr);
+        scaleAndAdd(rotatedUp, rotatedUp, right, -sr);
+        copy(right, rotatedRight);
+        copy(up, rotatedUp);
+        break;
+      }
+      case SpriteType.VP_PARALLEL:
+    }
+    const rawFrame = Math.floor(Number(entity.frame) || 0);
+    const frameIndex = entity.loopAnimation === false ? Math.max(0, Math.min(rawFrame, sprite.frames.length - 1)) : (rawFrame % sprite.frames.length + sprite.frames.length) % sprite.frames.length;
+    const frame = sprite.frames[frameIndex];
+    const left = Number(frame?.position[0]) || 0;
+    const top = Number(frame?.position[1]) || 0;
+    const frameCenterX = left + texture.width * 0.5;
+    const frameCenterZ = top - texture.height * 0.5;
+    const matrix = this.modelMatrix;
+    identity(matrix);
+    matrix[0] = right[0] * texture.width * scale$1;
+    matrix[1] = right[1] * texture.width * scale$1;
+    matrix[2] = right[2] * texture.width * scale$1;
+    matrix[8] = up[0] * texture.height * scale$1;
+    matrix[9] = up[1] * texture.height * scale$1;
+    matrix[10] = up[2] * texture.height * scale$1;
+    matrix[12] = origin[0] + (right[0] * frameCenterX + up[0] * frameCenterZ) * scale$1;
+    matrix[13] = origin[1] + (right[1] * frameCenterX + up[1] * frameCenterZ) * scale$1;
+    matrix[14] = origin[2] + (right[2] * frameCenterX + up[2] * frameCenterZ) * scale$1;
+  }
   traceLine(start, end) {
-    const world = this.sceneInfo.models[0];
-    if (!world) return [Number(end[0]) || 0, Number(end[1]) || 0, Number(end[2]) || 0];
-    const data = this.sceneInfo.data;
+    return this.traceLineWithNormal(start, end).position;
+  }
+  traceLineWithNormal(start, end) {
     const ox = Number(start[0]) || 0;
     const oy = Number(start[1]) || 0;
     const oz = Number(start[2]) || 0;
@@ -9214,53 +9697,155 @@ class WorldScene {
     const dy = (Number(end[1]) || 0) - oy;
     const dz = (Number(end[2]) || 0) - oz;
     let nearest = 1;
-    for (const face of world.faces) {
-      const first = face.offset / 7;
-      const count = face.length / 7;
-      for (let index = first; index + 2 < first + count; index += 3) {
-        const aOffset = index * 7;
-        const bOffset = (index + 1) * 7;
-        const cOffset = (index + 2) * 7;
-        const ax = data[aOffset];
-        const ay = data[aOffset + 1];
-        const az = data[aOffset + 2];
-        const edge1x = data[bOffset] - ax;
-        const edge1y = data[bOffset + 1] - ay;
-        const edge1z = data[bOffset + 2] - az;
-        const edge2x = data[cOffset] - ax;
-        const edge2y = data[cOffset + 1] - ay;
-        const edge2z = data[cOffset + 2] - az;
-        const px = dy * edge2z - dz * edge2y;
-        const py = dz * edge2x - dx * edge2z;
-        const pz = dx * edge2y - dy * edge2x;
-        const determinant = edge1x * px + edge1y * py + edge1z * pz;
-        if (Math.abs(determinant) < 1e-5) continue;
-        const inverse = 1 / determinant;
-        const tx = ox - ax;
-        const ty = oy - ay;
-        const tz = oz - az;
-        const u = (tx * px + ty * py + tz * pz) * inverse;
-        if (u < 0 || u > 1) continue;
-        const qx = ty * edge1z - tz * edge1y;
-        const qy = tz * edge1x - tx * edge1z;
-        const qz = tx * edge1y - ty * edge1x;
-        const v = (dx * qx + dy * qy + dz * qz) * inverse;
-        if (v < 0 || u + v > 1) continue;
-        const hit = (edge2x * qx + edge2y * qy + edge2z * qz) * inverse;
-        if (hit > 1e-3 && hit < nearest) nearest = hit;
-      }
+    let nearestNormal = [0, 0, 1];
+    if (this.intersectWorldRay(ox, oy, oz, dx, dy, dz)) {
+      nearest = this.bvhHitT;
+      const vertices = this.bvhVertices;
+      const offset = this.bvhHitTriangle * 9;
+      const ax = vertices[offset];
+      const ay = vertices[offset + 1];
+      const az = vertices[offset + 2];
+      const edge1x = vertices[offset + 3] - ax;
+      const edge1y = vertices[offset + 4] - ay;
+      const edge1z = vertices[offset + 5] - az;
+      const edge2x = vertices[offset + 6] - ax;
+      const edge2y = vertices[offset + 7] - ay;
+      const edge2z = vertices[offset + 8] - az;
+      const normalX = edge1y * edge2z - edge1z * edge2y;
+      const normalY = edge1z * edge2x - edge1x * edge2z;
+      const normalZ = edge1x * edge2y - edge1y * edge2x;
+      const normalLength = Math.hypot(normalX, normalY, normalZ) || 1;
+      const facing = (normalX * dx + normalY * dy + normalZ * dz) / normalLength;
+      const direction = facing > 0 ? -1 / normalLength : 1 / normalLength;
+      nearestNormal = [normalX * direction, normalY * direction, normalZ * direction];
     }
     const visibleDistance = Math.max(0, nearest - 1e-3);
-    return [
-      ox + dx * visibleDistance,
-      oy + dy * visibleDistance,
-      oz + dz * visibleDistance
-    ];
+    return {
+      position: [
+        ox + dx * visibleDistance,
+        oy + dy * visibleDistance,
+        oz + dz * visibleDistance
+      ],
+      normal: nearestNormal,
+      hit: nearest < 1
+    };
+  }
+  /** Closest hit along a segment; returns false and leaves hit state at limit. */
+  intersectWorldRay(ox, oy, oz, dx, dy, dz, limit = 1) {
+    this.bvhHitT = limit;
+    this.bvhHitTriangle = -1;
+    if (this.bvhNodeCount === 0) return false;
+    const min = this.bvhMin;
+    const max = this.bvhMax;
+    const left = this.bvhLeft;
+    const right = this.bvhRight;
+    const leafStart = this.bvhLeafStart;
+    const leafCount = this.bvhLeafCount;
+    const order = this.bvhOrder;
+    const vertices = this.bvhVertices;
+    const stack = this.bvhStack;
+    const inverseX = dx === 0 ? Infinity : 1 / dx;
+    const inverseY = dy === 0 ? Infinity : 1 / dy;
+    const inverseZ = dz === 0 ? Infinity : 1 / dz;
+    let nearest = limit;
+    let bestTriangle = -1;
+    let stackSize = 0;
+    stack[stackSize++] = 0;
+    while (stackSize > 0) {
+      const node = stack[--stackSize];
+      const bounds = node * 3;
+      let enter = 0;
+      let exit = nearest;
+      if (Math.abs(dx) < 1e-7) {
+        if (ox < min[bounds] || ox > max[bounds]) continue;
+      } else {
+        let first = (min[bounds] - ox) * inverseX;
+        let second = (max[bounds] - ox) * inverseX;
+        if (first > second) {
+          const swap = first;
+          first = second;
+          second = swap;
+        }
+        if (first > enter) enter = first;
+        if (second < exit) exit = second;
+        if (enter > exit) continue;
+      }
+      if (Math.abs(dy) < 1e-7) {
+        if (oy < min[bounds + 1] || oy > max[bounds + 1]) continue;
+      } else {
+        let first = (min[bounds + 1] - oy) * inverseY;
+        let second = (max[bounds + 1] - oy) * inverseY;
+        if (first > second) {
+          const swap = first;
+          first = second;
+          second = swap;
+        }
+        if (first > enter) enter = first;
+        if (second < exit) exit = second;
+        if (enter > exit) continue;
+      }
+      if (Math.abs(dz) < 1e-7) {
+        if (oz < min[bounds + 2] || oz > max[bounds + 2]) continue;
+      } else {
+        let first = (min[bounds + 2] - oz) * inverseZ;
+        let second = (max[bounds + 2] - oz) * inverseZ;
+        if (first > second) {
+          const swap = first;
+          first = second;
+          second = swap;
+        }
+        if (first > enter) enter = first;
+        if (second < exit) exit = second;
+        if (enter > exit) continue;
+      }
+      const start = leafStart[node];
+      if (start >= 0) {
+        const end = start + leafCount[node];
+        for (let i = start; i < end; ++i) {
+          const index = order[i];
+          const offset = index * 9;
+          const ax = vertices[offset];
+          const ay = vertices[offset + 1];
+          const az = vertices[offset + 2];
+          const edge1x = vertices[offset + 3] - ax;
+          const edge1y = vertices[offset + 4] - ay;
+          const edge1z = vertices[offset + 5] - az;
+          const edge2x = vertices[offset + 6] - ax;
+          const edge2y = vertices[offset + 7] - ay;
+          const edge2z = vertices[offset + 8] - az;
+          const px = dy * edge2z - dz * edge2y;
+          const py = dz * edge2x - dx * edge2z;
+          const pz = dx * edge2y - dy * edge2x;
+          const determinant = edge1x * px + edge1y * py + edge1z * pz;
+          if (Math.abs(determinant) < 1e-5) continue;
+          const inverse = 1 / determinant;
+          const tx = ox - ax;
+          const ty = oy - ay;
+          const tz = oz - az;
+          const u = (tx * px + ty * py + tz * pz) * inverse;
+          if (u < 0 || u > 1) continue;
+          const qx = ty * edge1z - tz * edge1y;
+          const qy = tz * edge1x - tx * edge1z;
+          const qz = tx * edge1y - ty * edge1x;
+          const v = (dx * qx + dy * qy + dz * qz) * inverse;
+          if (v < 0 || u + v > 1) continue;
+          const hit = (edge2x * qx + edge2y * qy + edge2z * qz) * inverse;
+          if (hit > 1e-3 && hit < nearest) {
+            nearest = hit;
+            bestTriangle = index;
+          }
+        }
+      } else {
+        stack[stackSize++] = left[node];
+        stack[stackSize++] = right[node];
+      }
+    }
+    this.bvhHitT = nearest;
+    this.bvhHitTriangle = bestTriangle;
+    return bestTriangle >= 0;
   }
   isGlowVisible(camera, target) {
-    const world = this.sceneInfo.models[0];
-    if (!world) return true;
-    const data = this.sceneInfo.data;
+    if (!this.sceneInfo.models[0]) return true;
     const origin = camera.position;
     const targetX = Number(target[0]) || 0;
     const targetY = Number(target[1]) || 0;
@@ -9271,47 +9856,124 @@ class WorldScene {
     const dx = targetX - origin[0];
     const dy = targetY - origin[1];
     const dz = targetZ - origin[2];
+    const blocked = this.intersectWorldRay(origin[0], origin[1], origin[2], dx, dy, dz, 0.97);
+    this.cacheSet(this.glowVisibilityCache, key, !blocked);
+    return !blocked;
+  }
+  /**
+   * Builds a one-time BVH over the world model's triangles. World tracing used
+   * to scan every face of the map for each trace, which dominated replay update
+   * time once temp-entity collisions started using traces.
+   */
+  buildWorldTracingBvh() {
+    const world = this.sceneInfo.models[0];
+    this.bvhNodeCount = 0;
+    this.bvhMin = new Float32Array(0);
+    this.bvhMax = new Float32Array(0);
+    this.bvhLeft = new Int32Array(0);
+    this.bvhRight = new Int32Array(0);
+    this.bvhLeafStart = new Int32Array(0);
+    this.bvhLeafCount = new Int32Array(0);
+    this.bvhOrder = new Int32Array(0);
+    this.bvhVertices = new Float32Array(0);
+    if (!world) return;
+    const data = this.sceneInfo.data;
+    let triangleCount = 0;
     for (const face of world.faces) {
-      const first = face.offset / 7;
-      const count = face.length / 7;
-      for (let index = first; index + 2 < first + count; index += 3) {
-        const aOffset = index * 7;
-        const bOffset = (index + 1) * 7;
-        const cOffset = (index + 2) * 7;
-        const ax = data[aOffset];
-        const ay = data[aOffset + 1];
-        const az = data[aOffset + 2];
-        const edge1x = data[bOffset] - ax;
-        const edge1y = data[bOffset + 1] - ay;
-        const edge1z = data[bOffset + 2] - az;
-        const edge2x = data[cOffset] - ax;
-        const edge2y = data[cOffset + 1] - ay;
-        const edge2z = data[cOffset + 2] - az;
-        const px = dy * edge2z - dz * edge2y;
-        const py = dz * edge2x - dx * edge2z;
-        const pz = dx * edge2y - dy * edge2x;
-        const determinant = edge1x * px + edge1y * py + edge1z * pz;
-        if (Math.abs(determinant) < 1e-5) continue;
-        const inverse = 1 / determinant;
-        const tx = origin[0] - ax;
-        const ty = origin[1] - ay;
-        const tz = origin[2] - az;
-        const u = (tx * px + ty * py + tz * pz) * inverse;
-        if (u < 0 || u > 1) continue;
-        const qx = ty * edge1z - tz * edge1y;
-        const qy = tz * edge1x - tx * edge1z;
-        const qz = tx * edge1y - ty * edge1x;
-        const v = (dx * qx + dy * qy + dz * qz) * inverse;
-        if (v < 0 || u + v > 1) continue;
-        const distanceAlongSegment = (edge2x * qx + edge2y * qy + edge2z * qz) * inverse;
-        if (distanceAlongSegment > 1e-3 && distanceAlongSegment < 0.97) {
-          this.cacheSet(this.glowVisibilityCache, key, false);
-          return false;
+      triangleCount += Math.max(0, Math.floor(face.length / 7 / 3));
+    }
+    if (!triangleCount) return;
+    const vertices = new Float32Array(triangleCount * 9);
+    let vertexCursor = 0;
+    for (const face of world.faces) {
+      const faceEnd = face.offset + face.length;
+      for (let vertex = face.offset; vertex + 20 < faceEnd; vertex += 21) {
+        for (let corner = 0; corner < 3; ++corner) {
+          const offset = vertex + corner * 7;
+          vertices[vertexCursor++] = data[offset];
+          vertices[vertexCursor++] = data[offset + 1];
+          vertices[vertexCursor++] = data[offset + 2];
         }
       }
     }
-    this.cacheSet(this.glowVisibilityCache, key, true);
-    return true;
+    this.bvhVertices = vertices;
+    const order = new Int32Array(triangleCount);
+    for (let i = 0; i < triangleCount; ++i) order[i] = i;
+    const centroids = new Float32Array(triangleCount * 3);
+    for (let i = 0; i < triangleCount; ++i) {
+      const offset = i * 9;
+      centroids[i * 3] = (vertices[offset] + vertices[offset + 3] + vertices[offset + 6]) / 3;
+      centroids[i * 3 + 1] = (vertices[offset + 1] + vertices[offset + 4] + vertices[offset + 7]) / 3;
+      centroids[i * 3 + 2] = (vertices[offset + 2] + vertices[offset + 5] + vertices[offset + 8]) / 3;
+    }
+    const maxNodes = triangleCount * 2;
+    const min = new Float32Array(maxNodes * 3);
+    const max = new Float32Array(maxNodes * 3);
+    const left = new Int32Array(maxNodes);
+    const right = new Int32Array(maxNodes);
+    const leafStart = new Int32Array(maxNodes);
+    const leafCount = new Int32Array(maxNodes);
+    let nodeCount = 0;
+    const build = (start, end) => {
+      const node = nodeCount++;
+      let minX = Infinity;
+      let minY = Infinity;
+      let minZ = Infinity;
+      let maxX = -Infinity;
+      let maxY = -Infinity;
+      let maxZ = -Infinity;
+      for (let i = start; i < end; ++i) {
+        const base = order[i] * 9;
+        for (let corner = 0; corner < 9; corner += 3) {
+          const x = vertices[base + corner];
+          const y = vertices[base + corner + 1];
+          const z = vertices[base + corner + 2];
+          if (x < minX) minX = x;
+          if (y < minY) minY = y;
+          if (z < minZ) minZ = z;
+          if (x > maxX) maxX = x;
+          if (y > maxY) maxY = y;
+          if (z > maxZ) maxZ = z;
+        }
+      }
+      const bounds = node * 3;
+      min[bounds] = minX;
+      min[bounds + 1] = minY;
+      min[bounds + 2] = minZ;
+      max[bounds] = maxX;
+      max[bounds + 1] = maxY;
+      max[bounds + 2] = maxZ;
+      const count = end - start;
+      if (count <= 4) {
+        left[node] = -1;
+        right[node] = -1;
+        leafStart[node] = start;
+        leafCount[node] = count;
+        return node;
+      }
+      const extentX = maxX - minX;
+      const extentY = maxY - minY;
+      const extentZ = maxZ - minZ;
+      const axis = extentX >= extentY && extentX >= extentZ ? 0 : extentY >= extentZ ? 1 : 2;
+      order.subarray(start, end).sort(
+        (a, b) => centroids[a * 3 + axis] - centroids[b * 3 + axis]
+      );
+      const middle = start + (count >> 1);
+      left[node] = build(start, middle);
+      right[node] = build(middle, end);
+      leafStart[node] = -1;
+      leafCount[node] = 0;
+      return node;
+    };
+    build(0, triangleCount);
+    this.bvhMin = min;
+    this.bvhMax = max;
+    this.bvhLeft = left;
+    this.bvhRight = right;
+    this.bvhLeafStart = leafStart;
+    this.bvhLeafCount = leafCount;
+    this.bvhOrder = order;
+    this.bvhNodeCount = nodeCount;
   }
   changeMap(bsp) {
     const gl = this.context.gl;
@@ -9531,32 +10193,25 @@ class WorldScene {
     sceneInfo.data[currentVertex++] = -0.5;
     sceneInfo.data[currentVertex++] = 0;
     sceneInfo.data[currentVertex++] = -0.5;
+    sceneInfo.data[currentVertex++] = 0;
     sceneInfo.data[currentVertex++] = 1;
-    sceneInfo.data[currentVertex++] = 1;
-    sceneInfo.data[currentVertex++] = 0;
-    sceneInfo.data[currentVertex++] = 0;
-    sceneInfo.data[currentVertex++] = 0.5;
-    sceneInfo.data[currentVertex++] = 0;
-    sceneInfo.data[currentVertex++] = 0.5;
-    sceneInfo.data[currentVertex++] = 0;
-    sceneInfo.data[currentVertex++] = 0;
     sceneInfo.data[currentVertex++] = 0;
     sceneInfo.data[currentVertex++] = 0;
     sceneInfo.data[currentVertex++] = -0.5;
     sceneInfo.data[currentVertex++] = 0;
     sceneInfo.data[currentVertex++] = 0.5;
-    sceneInfo.data[currentVertex++] = 1;
     sceneInfo.data[currentVertex++] = 0;
     sceneInfo.data[currentVertex++] = 0;
-    sceneInfo.data[currentVertex++] = 0;
-    sceneInfo.data[currentVertex++] = -0.5;
-    sceneInfo.data[currentVertex++] = 0;
-    sceneInfo.data[currentVertex++] = -0.5;
-    sceneInfo.data[currentVertex++] = 1;
-    sceneInfo.data[currentVertex++] = 1;
     sceneInfo.data[currentVertex++] = 0;
     sceneInfo.data[currentVertex++] = 0;
     sceneInfo.data[currentVertex++] = 0.5;
+    sceneInfo.data[currentVertex++] = 0;
+    sceneInfo.data[currentVertex++] = 0.5;
+    sceneInfo.data[currentVertex++] = 1;
+    sceneInfo.data[currentVertex++] = 0;
+    sceneInfo.data[currentVertex++] = 0;
+    sceneInfo.data[currentVertex++] = 0;
+    sceneInfo.data[currentVertex++] = -0.5;
     sceneInfo.data[currentVertex++] = 0;
     sceneInfo.data[currentVertex++] = -0.5;
     sceneInfo.data[currentVertex++] = 0;
@@ -9566,8 +10221,15 @@ class WorldScene {
     sceneInfo.data[currentVertex++] = 0.5;
     sceneInfo.data[currentVertex++] = 0;
     sceneInfo.data[currentVertex++] = 0.5;
+    sceneInfo.data[currentVertex++] = 1;
     sceneInfo.data[currentVertex++] = 0;
     sceneInfo.data[currentVertex++] = 0;
+    sceneInfo.data[currentVertex++] = 0;
+    sceneInfo.data[currentVertex++] = 0.5;
+    sceneInfo.data[currentVertex++] = 0;
+    sceneInfo.data[currentVertex++] = -0.5;
+    sceneInfo.data[currentVertex++] = 1;
+    sceneInfo.data[currentVertex++] = 1;
     sceneInfo.data[currentVertex++] = 0;
     sceneInfo.data[currentVertex++] = 0;
     currentVertex = 0;
@@ -9616,6 +10278,7 @@ class WorldScene {
       model.faces = newFaces;
     }
     this.sceneInfo = sortedSceneInfo;
+    this.buildWorldTracingBvh();
     gl.bindBuffer(gl.ARRAY_BUFFER, this.buffer);
     gl.bufferData(gl.ARRAY_BUFFER, this.sceneInfo.data, gl.STATIC_DRAW);
   }
@@ -9743,7 +10406,7 @@ class WorldScene {
       handle: glLightmap
     };
   }
-  draw(camera, entities, lighting) {
+  draw(camera, entities, lighting, deferTransparent = false) {
     if (!this.bsp || !this.lightmap) {
       return;
     }
@@ -9795,11 +10458,40 @@ class WorldScene {
     shader.setOpacity(gl, 1);
     this.renderWorldSpawn();
     this.renderOpaqueEntities(camera, opaqueEntities);
-    if (transparentEntities.length) {
+    this.deferredTransparentEntities.length = 0;
+    if (deferTransparent) {
+      this.deferredTransparentEntities.push(...transparentEntities);
+    } else if (transparentEntities.length) {
       gl.depthMask(false);
       this.renderTransparentEntities(transparentEntities, camera);
       gl.depthMask(true);
     }
+  }
+  drawDeferredTransparentEntities(camera, lighting) {
+    const entities = this.deferredTransparentEntities;
+    if (!entities.length || !this.lightmap) return;
+    const gl = this.context.gl;
+    const shader = this.shader;
+    shader.useProgram(gl);
+    shader.setViewMatrix(gl, camera.viewMatrix);
+    shader.setProjectionMatrix(gl, camera.projectionMatrix);
+    shader.setLighting(gl, lighting);
+    shader.setDiffuse(gl, 0);
+    shader.setLightmap(gl, 1);
+    shader.setLightmapEnabled(gl, true);
+    shader.setAlphaTest(gl, false);
+    shader.setRenderColor(gl, [255, 255, 255]);
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.buffer);
+    shader.enableVertexAttribs(gl);
+    shader.setVertexAttribPointers(gl);
+    gl.activeTexture(gl.TEXTURE1);
+    gl.bindTexture(gl.TEXTURE_2D, this.lightmap.handle);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.enable(gl.DEPTH_TEST);
+    gl.depthMask(false);
+    this.renderTransparentEntities(entities, camera);
+    gl.depthMask(true);
+    entities.length = 0;
   }
   renderWorldSpawn() {
     const model = this.sceneInfo.models[0];
@@ -9836,8 +10528,10 @@ class WorldScene {
     const gl = this.context.gl;
     const shader = this.shader;
     const mmx = this.modelMatrix;
+    const cameraAxes = this.getSpriteCameraAxes(camera);
     for (let i = 0; i < entities.length; ++i) {
       const entity = entities[i];
+      if (entity.beamFollowController) continue;
       const modelIndex = Number.parseInt(entity.model.substr(1));
       const model = this.sceneInfo.models[modelIndex];
       if (model) {
@@ -9862,53 +10556,9 @@ class WorldScene {
         );
         const sprite = this.getSprite(entity.model);
         if (texture && sprite) {
-          const origin = entity.origin ? fromValues$2(entity.origin[0], entity.origin[1], entity.origin[2]) : create$3();
-          const scale$2 = fromValues$2(texture.width, 1, texture.height);
-          const angles = entity.angles ? fromValues$2(entity.angles[0], entity.angles[2], entity.angles[1]) : create$3();
-          scale(scale$2, scale$2, entity.scale || 1);
-          identity(mmx);
-          translate(mmx, mmx, origin);
-          switch (sprite.header.type) {
-            case SpriteType.VP_PARALLEL_UPRIGHT: {
-              rotateZ(mmx, mmx, camera.rotation[1] + Math.PI / 2);
-              break;
-            }
-            case SpriteType.FACING_UPRIGHT: {
-              rotateZ(mmx, mmx, camera.rotation[1] + Math.PI / 2);
-              break;
-            }
-            case SpriteType.VP_PARALLEL: {
-              rotateZ(
-                mmx,
-                mmx,
-                Math.atan2(origin[1] - camera.position[1], origin[0] - camera.position[0]) + Math.PI / 2
-              );
-              rotateX(
-                mmx,
-                mmx,
-                Math.atan2(
-                  camera.position[2] - origin[2],
-                  Math.sqrt((camera.position[0] - origin[0]) ** 2 + (camera.position[1] - origin[1]) ** 2)
-                )
-              );
-              break;
-            }
-            case SpriteType.ORIENTED: {
-              rotateY(mmx, mmx, angles[0] * Math.PI / 180 + Math.PI);
-              rotateZ(mmx, mmx, angles[1] * Math.PI / 180 + Math.PI);
-              rotateX(mmx, mmx, angles[2] * Math.PI / 180 - Math.PI / 2);
-              break;
-            }
-            case SpriteType.VP_PARALLEL_ORIENTED: {
-              rotateY(mmx, mmx, angles[0] * Math.PI / 180 + Math.PI);
-              rotateZ(mmx, mmx, angles[1] * Math.PI / 180 + Math.PI);
-              break;
-            }
-            default: {
-              throw new Error("Invalid sprite type");
-            }
-          }
-          scale$1(mmx, mmx, scale$2);
+          if (Number(entity.rendermode) === RenderMode.Glow && !this.isGlowVisible(camera, entity.origin || [0, 0, 0])) continue;
+          entity.origin ? fromValues$2(entity.origin[0], entity.origin[1], entity.origin[2]) : create$3();
+          this.setSpriteModelMatrix(entity, sprite, texture, camera, cameraAxes);
           shader.setModelMatrix(gl, mmx);
           shader.setLightmapEnabled(gl, false);
           shader.setRenderColor(gl, this.getRenderColor(entity));
@@ -9934,12 +10584,14 @@ class WorldScene {
               break;
             }
             case RenderMode.Glow: {
-              if (!this.isGlowVisible(camera, origin)) break;
               gl.disable(gl.DEPTH_TEST);
-              gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
-              shader.setOpacity(gl, (entity.renderamt ?? 255) / 255);
+              gl.blendFunc(gl.ONE, gl.ONE);
+              shader.setAlphaTest(gl, sprite.header.alphaType !== SpriteAlphaType.SPR_ADDITIVE);
+              shader.setRenderColor(gl, this.getAdditiveColor(entity));
+              shader.setOpacity(gl, 1);
               gl.bindTexture(gl.TEXTURE_2D, texture.handle);
               gl.drawArrays(gl.TRIANGLES, this.sceneInfo.models[this.sceneInfo.models.length - 1].offset / 7, 6);
+              shader.setAlphaTest(gl, false);
               gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
               gl.enable(gl.DEPTH_TEST);
               break;
@@ -9953,10 +10605,13 @@ class WorldScene {
               break;
             }
             case RenderMode.Additive: {
-              gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
-              shader.setOpacity(gl, (entity.renderamt ?? 255) / 255);
+              gl.blendFunc(gl.ONE, gl.ONE);
+              shader.setAlphaTest(gl, sprite.header.alphaType !== SpriteAlphaType.SPR_ADDITIVE);
+              shader.setRenderColor(gl, this.getAdditiveColor(entity));
+              shader.setOpacity(gl, 1);
               gl.bindTexture(gl.TEXTURE_2D, texture.handle);
               gl.drawArrays(gl.TRIANGLES, this.sceneInfo.models[this.sceneInfo.models.length - 1].offset / 7, 6);
+              shader.setAlphaTest(gl, false);
               gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
               break;
             }
@@ -9969,6 +10624,7 @@ class WorldScene {
     const gl = this.context.gl;
     const shader = this.shader;
     const mmx = this.modelMatrix;
+    const cameraAxes = this.getSpriteCameraAxes(camera);
     const entityDistances = this.transparentDistanceScratch;
     entityDistances.length = entities.length;
     for (let i = 0; i < entities.length; i++) {
@@ -9979,6 +10635,7 @@ class WorldScene {
     entityDistances.sort((a, b) => b.distance - a.distance);
     for (let i = 0; i < entityDistances.length; ++i) {
       const entity = entities[entityDistances[i].index];
+      if (entity.beamFollowController) continue;
       if (entity.beamStart && entity.beamEnd) {
         this.renderBeamEntity(entity, camera);
         continue;
@@ -10040,7 +10697,7 @@ class WorldScene {
             break;
           }
           case RenderMode.Additive: {
-            gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
+            gl.blendFunc(gl.ONE, gl.ONE);
             shader.setOpacity(gl, (entity.renderamt ?? 255) / 255);
             for (let j = 0; j < model.faces.length; ++j) {
               const face = model.faces[j];
@@ -10059,53 +10716,9 @@ class WorldScene {
         );
         const sprite = this.getSprite(entity.model);
         if (texture && sprite) {
-          const origin = entity.origin ? fromValues$2(entity.origin[0], entity.origin[1], entity.origin[2]) : create$3();
-          const scale$2 = fromValues$2(texture.width, 1, texture.height);
-          const angles = entity.angles ? fromValues$2(entity.angles[0], entity.angles[2], entity.angles[1]) : create$3();
-          scale(scale$2, scale$2, entity.scale || 1);
-          identity(mmx);
-          translate(mmx, mmx, origin);
-          switch (sprite.header.type) {
-            case SpriteType.VP_PARALLEL_UPRIGHT: {
-              rotateZ(mmx, mmx, camera.rotation[1] + Math.PI / 2);
-              break;
-            }
-            case SpriteType.FACING_UPRIGHT: {
-              rotateZ(mmx, mmx, camera.rotation[1] + Math.PI / 2);
-              break;
-            }
-            case SpriteType.VP_PARALLEL: {
-              rotateZ(
-                mmx,
-                mmx,
-                Math.atan2(origin[1] - camera.position[1], origin[0] - camera.position[0]) + Math.PI / 2
-              );
-              rotateX(
-                mmx,
-                mmx,
-                Math.atan2(
-                  camera.position[2] - origin[2],
-                  Math.sqrt((camera.position[0] - origin[0]) ** 2 + (camera.position[1] - origin[1]) ** 2)
-                )
-              );
-              break;
-            }
-            case SpriteType.ORIENTED: {
-              rotateY(mmx, mmx, angles[0] * Math.PI / 180 + Math.PI);
-              rotateZ(mmx, mmx, angles[1] * Math.PI / 180 + Math.PI);
-              rotateX(mmx, mmx, angles[2] * Math.PI / 180 - Math.PI / 2);
-              break;
-            }
-            case SpriteType.VP_PARALLEL_ORIENTED: {
-              rotateY(mmx, mmx, angles[0] * Math.PI / 180 + Math.PI);
-              rotateZ(mmx, mmx, angles[1] * Math.PI / 180 + Math.PI);
-              break;
-            }
-            default: {
-              throw new Error("Invalid sprite type");
-            }
-          }
-          scale$1(mmx, mmx, scale$2);
+          if (Number(entity.rendermode) === RenderMode.Glow && !this.isGlowVisible(camera, entity.origin || [0, 0, 0])) continue;
+          entity.origin ? fromValues$2(entity.origin[0], entity.origin[1], entity.origin[2]) : create$3();
+          this.setSpriteModelMatrix(entity, sprite, texture, camera, cameraAxes);
           shader.setModelMatrix(gl, mmx);
           shader.setLightmapEnabled(gl, false);
           shader.setRenderColor(gl, this.getRenderColor(entity));
@@ -10131,12 +10744,14 @@ class WorldScene {
               break;
             }
             case RenderMode.Glow: {
-              if (!this.isGlowVisible(camera, origin)) break;
               gl.disable(gl.DEPTH_TEST);
-              gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
-              shader.setOpacity(gl, (entity.renderamt ?? 255) / 255);
+              gl.blendFunc(gl.ONE, gl.ONE);
+              shader.setAlphaTest(gl, sprite.header.alphaType !== SpriteAlphaType.SPR_ADDITIVE);
+              shader.setRenderColor(gl, this.getAdditiveColor(entity));
+              shader.setOpacity(gl, 1);
               gl.bindTexture(gl.TEXTURE_2D, texture.handle);
               gl.drawArrays(gl.TRIANGLES, this.sceneInfo.models[this.sceneInfo.models.length - 1].offset / 7, 6);
+              shader.setAlphaTest(gl, false);
               gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
               gl.enable(gl.DEPTH_TEST);
               break;
@@ -10150,10 +10765,13 @@ class WorldScene {
               break;
             }
             case RenderMode.Additive: {
-              gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
-              shader.setOpacity(gl, (entity.renderamt ?? 255) / 255);
+              gl.blendFunc(gl.ONE, gl.ONE);
+              shader.setAlphaTest(gl, sprite.header.alphaType !== SpriteAlphaType.SPR_ADDITIVE);
+              shader.setRenderColor(gl, this.getAdditiveColor(entity));
+              shader.setOpacity(gl, 1);
               gl.bindTexture(gl.TEXTURE_2D, texture.handle);
               gl.drawArrays(gl.TRIANGLES, this.sceneInfo.models[this.sceneInfo.models.length - 1].offset / 7, 6);
+              shader.setAlphaTest(gl, false);
               gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
               break;
             }
@@ -10221,16 +10839,22 @@ class WorldScene {
     identity(this.modelMatrix);
     shader.setModelMatrix(gl, this.modelMatrix);
     shader.setLightmapEnabled(gl, false);
-    shader.setAlphaTest(gl, false);
-    shader.setRenderColor(gl, entity.rendercolor ?? this.getRenderColor(entity));
-    shader.setOpacity(gl, (entity.renderamt ?? 255) / 255);
-    gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
+    const sprite = this.getSprite(entity.model);
+    shader.setAlphaTest(gl, Boolean(sprite && sprite.header.alphaType !== SpriteAlphaType.SPR_ADDITIVE));
+    const beamBrightness = Math.max(0, Math.min(255, Number(entity.renderamt ?? 255))) / 255;
+    shader.setRenderColor(
+      gl,
+      this.getRenderColor(entity).map((channel) => channel * beamBrightness)
+    );
+    shader.setOpacity(gl, 1);
+    gl.blendFunc(gl.ONE, gl.ONE);
     gl.bindTexture(gl.TEXTURE_2D, texture.handle);
     if (repeat) gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.REPEAT);
     gl.bindBuffer(gl.ARRAY_BUFFER, this.beamBuffer);
     gl.bufferData(gl.ARRAY_BUFFER, vertices, gl.DYNAMIC_DRAW);
     shader.setVertexAttribPointers(gl);
     gl.drawArrays(gl.TRIANGLES, 0, 6);
+    shader.setAlphaTest(gl, false);
     if (repeat) gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
     gl.bindBuffer(gl.ARRAY_BUFFER, this.buffer);
     shader.setVertexAttribPointers(gl);
@@ -10250,11 +10874,15 @@ uniform mat4 viewMatrix;
 uniform mat4 projectionMatrix;
 uniform float xashDirect;
 uniform float chrome;
+uniform vec2 textureSize;
+uniform vec3 chromeCameraPosition;
+uniform vec3 chromeCameraRight;
 
 varying vec2 vTexCoord;
 varying float vLight;
 
 void main(void) {
+  vec3 worldPosition = (modelMatrix * vec4(position, 1.0)).xyz;
   vec3 worldNormal = normalize(mat3(modelMatrix) * normal);
   vec3 lightDirection = normalize(vec3(0.35, -0.45, 0.82));
   float lightCos = clamp(dot(worldNormal, lightDirection), -1.0, 1.0);
@@ -10262,10 +10890,22 @@ void main(void) {
   float ambient = mix(0.42, 0.25, xashDirect);
   float shade = mix(0.25, 0.75, xashDirect);
   vLight = clamp(ambient + shade * hemisphere, 0.0, 1.0);
-  vec3 viewNormal = normalize(mat3(viewMatrix * modelMatrix) * normal);
-  vec2 chromeCoord = vec2(0.5 + viewNormal.y * 0.5, 0.5 - viewNormal.z * 0.5);
-  vTexCoord = mix(texCoord, chromeCoord, chrome);
-  gl_Position = projectionMatrix * viewMatrix * modelMatrix * vec4(position, 1.0);
+  vTexCoord = texCoord;
+  if (chrome > 0.5) {
+    // GoldSrc R_StudioChrome builds its chrome axes from the vector between
+    // the camera and the studio bone, then projects the bone-local normal.
+    // Use the posed vertex position as the per-vertex bone-position proxy.
+    vec3 chromeDirection = normalize(worldPosition - chromeCameraPosition);
+    vec3 chromeUp = cross(chromeDirection, chromeCameraRight);
+    if (dot(chromeUp, chromeUp) < 0.000001) chromeUp = vec3(0.0, 1.0, 0.0);
+    chromeUp = normalize(chromeUp);
+    vec3 chromeRight = normalize(cross(chromeUp, chromeDirection));
+    vTexCoord = vec2(
+      (dot(worldNormal, chromeRight) + 1.0) * 32.0 / max(textureSize.x, 1.0),
+      (dot(worldNormal, chromeUp) + 1.0) * 32.0 / max(textureSize.y, 1.0)
+    );
+  }
+  gl_Position = projectionMatrix * viewMatrix * vec4(worldPosition, 1.0);
 }`;
 const fragmentSource = `#ifdef GL_ES
 precision highp float;
@@ -10331,6 +10971,9 @@ class StudioShader {
         "renderColor",
         "xashDirect",
         "chrome",
+        "textureSize",
+        "chromeCameraPosition",
+        "chromeCameraRight",
         "xashGamma",
         "xashBrightness",
         "xashTexGamma",
@@ -10354,12 +10997,15 @@ class StudioShader {
     gl.uniformMatrix4fv(this.uniforms.viewMatrix, false, view2);
     gl.uniformMatrix4fv(this.uniforms.projectionMatrix, false, projection);
   }
-  setMaterial(gl, opacity, fullBright, brightness = 1, renderColor = [255, 255, 255], chrome = false) {
+  setMaterial(gl, opacity, fullBright, brightness = 1, renderColor = [255, 255, 255], chrome = false, textureWidth = 64, textureHeight = 64, chromeCameraPosition = [0, 0, 0], chromeCameraRight = [1, 0, 0]) {
     gl.uniform1i(this.uniforms.diffuse, 0);
     gl.uniform1f(this.uniforms.opacity, opacity);
     gl.uniform1f(this.uniforms.fullBright, fullBright ? 1 : 0);
     gl.uniform1f(this.uniforms.brightness, brightness);
     gl.uniform1f(this.uniforms.chrome, chrome ? 1 : 0);
+    gl.uniform2f(this.uniforms.textureSize, textureWidth, textureHeight);
+    gl.uniform3f(this.uniforms.chromeCameraPosition, chromeCameraPosition[0], chromeCameraPosition[1], chromeCameraPosition[2]);
+    gl.uniform3f(this.uniforms.chromeCameraRight, chromeCameraRight[0], chromeCameraRight[1], chromeCameraRight[2]);
     gl.uniform3f(
       this.uniforms.renderColor,
       (renderColor[0] ?? 255) / 255,
@@ -10422,6 +11068,8 @@ class StudioScene {
   constructor(context, shader) {
     this.modelMatrix = create$4();
     this.viewModelProjection = create$4();
+    this.chromeCameraRight = create$3();
+    this.inverseViewMatrix = create$4();
     this.models = /* @__PURE__ */ new Map();
     this.animationCache = /* @__PURE__ */ new Map();
     this.selectedMeshesScratch = [];
@@ -10443,6 +11091,16 @@ class StudioScene {
       offset += mesh.vertices.length;
     }
     return vertices;
+  }
+  prepareChromeBasis(camera) {
+    invert(this.inverseViewMatrix, camera.viewMatrix);
+    set(
+      this.chromeCameraRight,
+      this.inverseViewMatrix[0],
+      this.inverseViewMatrix[1],
+      this.inverseViewMatrix[2]
+    );
+    normalize$2(this.chromeCameraRight, this.chromeCameraRight);
   }
   clear() {
     const gl = this.context.gl;
@@ -10705,15 +11363,20 @@ class StudioScene {
       rotateX(this.modelMatrix, this.modelMatrix, angles[2] * Math.PI / 180);
       this.shader.setMatrices(gl, this.modelMatrix, camera.viewMatrix, camera.projectionMatrix);
       this.shader.setModelLighting(gl, sampleLighting(origin));
+      this.prepareChromeBasis(camera);
       this.shader.bindVertexLayout(gl);
       const renderMode = Number(entity.rendermode) || RenderMode.Normal;
       const entityOpacity = Math.max(
         0,
         Math.min(1, (entity.renderamt ?? 255) / 255)
       );
+      const additiveRenderMode = renderMode === RenderMode.Additive || renderMode === RenderMode.Glow;
+      const materialOpacity = additiveRenderMode ? 1 : entityOpacity;
+      const baseRenderColor = getRenderColor(entity);
+      const materialRenderColor = additiveRenderMode ? baseRenderColor.map((channel) => channel * entityOpacity) : baseRenderColor;
       if (renderMode === RenderMode.Additive || renderMode === RenderMode.Glow) {
         gl.enable(gl.BLEND);
-        gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
+        gl.blendFunc(gl.ONE, gl.ONE);
         gl.depthMask(false);
       } else if (renderMode === RenderMode.Color || renderMode === RenderMode.Texture) {
         gl.enable(gl.BLEND);
@@ -10728,15 +11391,19 @@ class StudioScene {
         const additive = Boolean(texture.flags & StudioTextureFlags.Additive);
         if (additive && renderMode !== RenderMode.Additive && renderMode !== RenderMode.Glow) {
           gl.enable(gl.BLEND);
-          gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
+          gl.blendFunc(gl.ONE, gl.ONE);
         }
         this.shader.setMaterial(
           gl,
-          entityOpacity,
+          materialOpacity,
           Boolean(texture.flags & StudioTextureFlags.FullBright),
           1,
-          getRenderColor(entity),
-          Boolean(texture.flags & StudioTextureFlags.Chrome)
+          materialRenderColor,
+          Boolean(texture.flags & StudioTextureFlags.Chrome),
+          texture.width,
+          texture.height,
+          camera.position,
+          this.chromeCameraRight
         );
         gl.bindTexture(gl.TEXTURE_2D, gpuModel.textures[mesh.textureIndex]);
         gl.drawArrays(gl.TRIANGLES, batch2.offset, mesh.count);
@@ -10752,10 +11419,12 @@ class StudioScene {
             weaponModel,
             gpuModel.model,
             cached.transforms,
-            entityOpacity,
-            getRenderColor(entity),
+            materialOpacity,
+            materialRenderColor,
             cacheKey ? `${cacheKey}:weapon:${normalizePath(entity.weaponModel)}` : "",
-            signature
+            signature,
+            camera.position,
+            this.chromeCameraRight
           );
         }
       }
@@ -10766,7 +11435,7 @@ class StudioScene {
     }
     gl.enable(gl.CULL_FACE);
   }
-  drawMergedWeapon(gl, gpuModel, playerModel, playerTransforms, opacity, renderColor, cacheKey, signature) {
+  drawMergedWeapon(gl, gpuModel, playerModel, playerTransforms, opacity, renderColor, cacheKey, signature, chromeCameraPosition, chromeCameraRight) {
     let cached = cacheKey ? this.animationCache.get(cacheKey) : void 0;
     if (!cached || cached.signature !== signature) {
       let transforms = gpuModel.model.mergeBoneTransforms(
@@ -10797,7 +11466,7 @@ class StudioScene {
         const additive = Boolean(texture.flags & StudioTextureFlags.Additive);
         if (additive) {
           gl.enable(gl.BLEND);
-          gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
+          gl.blendFunc(gl.ONE, gl.ONE);
         }
         this.shader.setMaterial(
           gl,
@@ -10805,7 +11474,11 @@ class StudioScene {
           Boolean(texture.flags & StudioTextureFlags.FullBright),
           1,
           renderColor,
-          Boolean(texture.flags & StudioTextureFlags.Chrome)
+          Boolean(texture.flags & StudioTextureFlags.Chrome),
+          texture.width,
+          texture.height,
+          chromeCameraPosition,
+          chromeCameraRight
         );
         gl.bindTexture(gl.TEXTURE_2D, gpuModel.textures[mesh.textureIndex]);
         gl.drawArrays(gl.TRIANGLES, mesh.offset, mesh.count);
@@ -10815,6 +11488,54 @@ class StudioScene {
         }
       }
     }
+  }
+  getViewModelAttachment(entity, camera, attachmentIndex = 0) {
+    if (!entity?.model) return void 0;
+    const gpuModel = this.models.get(normalizePath(entity.model));
+    const attachment = gpuModel?.model.attachments[attachmentIndex];
+    if (!gpuModel || !attachment) return void 0;
+    const model = gpuModel.model;
+    const sequenceIndex = Math.max(0, Math.min(Number(entity.sequence) || 0, model.sequences.length - 1));
+    const sequence = model.sequences[sequenceIndex];
+    const elapsed = Math.max(0, Number(entity.animationTime) || 0);
+    const exactFrame = elapsed * Math.max(sequence?.fps || 0, 0);
+    const modelFrame = sequence && (sequence.flags & 1) !== 0 ? exactFrame % sequence.frameCount : Math.min(exactFrame, Math.max(0, (sequence?.frameCount || 1) - 1));
+    const frame = sequence && sequence.frameCount > 1 ? modelFrame / (sequence.frameCount - 1) * 256 : 0;
+    const transforms = model.getBoneTransforms(
+      sequenceIndex,
+      frame,
+      [entity["blending[0]"] || 0, entity["blending[1]"] || 0]
+    );
+    const boneTransform = transforms[attachment.bone];
+    if (!boneTransform) return void 0;
+    const local = fromValues$2(...attachment.origin);
+    transformMat4(local, local, boneTransform);
+    const origin = entity.origin || camera.position;
+    const angles = entity.angles || [0, 0, 0];
+    identity(this.modelMatrix);
+    translate(this.modelMatrix, this.modelMatrix, fromValues$2(
+      Number(origin[0]) || 0,
+      Number(origin[1]) || 0,
+      (Number(origin[2]) || 0) - 1
+    ));
+    rotateZ(this.modelMatrix, this.modelMatrix, Number(angles[1]) * Math.PI / 180);
+    rotateY(this.modelMatrix, this.modelMatrix, -Number(angles[0]) * Math.PI / 180);
+    rotateX(this.modelMatrix, this.modelMatrix, Number(angles[2]) * Math.PI / 180);
+    transformMat4(local, local, this.modelMatrix);
+    const viewModelFov = Number(entity.fov) || 0;
+    if (viewModelFov > 0 && camera.horizontalFov > 0) {
+      const factor = Math.tan(camera.horizontalFov * Math.PI / 360) / Math.tan(Math.max(60, Math.min(140, viewModelFov)) * Math.PI / 360);
+      const worldPoint = fromValues$2(local[0], local[1], local[2]);
+      transformMat4(worldPoint, worldPoint, camera.viewMatrix);
+      worldPoint[0] *= factor;
+      worldPoint[1] *= factor;
+      const inverseView = create$4();
+      if (invert(inverseView, camera.viewMatrix)) {
+        transformMat4(worldPoint, worldPoint, inverseView);
+        return [worldPoint[0], worldPoint[1], worldPoint[2]];
+      }
+    }
+    return [local[0], local[1], local[2]];
   }
   drawViewModel(camera, entity, lighting, modelLighting) {
     if (!entity?.model) return;
@@ -10867,17 +11588,28 @@ class StudioScene {
     gl.bufferSubData(gl.ARRAY_BUFFER, 0, animated);
     gpuModel.lastUploadedAnimation = void 0;
     this.shader.bindVertexLayout(gl);
+    const origin = entity.origin || camera.position;
+    const angles = entity.angles || [0, 0, 0];
+    this.prepareChromeBasis(camera);
+    const pitch = Number(angles[0]) || 0;
+    const yaw = Number(angles[1]) || 0;
+    const roll = Number(angles[2]) || 0;
     identity(this.modelMatrix);
-    translate(this.modelMatrix, this.modelMatrix, fromValues$2(0, 1, 0));
-    rotateX(this.modelMatrix, this.modelMatrix, -Math.PI / 2);
-    rotateZ(this.modelMatrix, this.modelMatrix, Math.PI / 2);
+    translate(this.modelMatrix, this.modelMatrix, fromValues$2(
+      Number(origin[0]) || 0,
+      Number(origin[1]) || 0,
+      (Number(origin[2]) || 0) - 1
+    ));
+    rotateZ(this.modelMatrix, this.modelMatrix, yaw * Math.PI / 180);
+    rotateY(this.modelMatrix, this.modelMatrix, -pitch * Math.PI / 180);
+    rotateX(this.modelMatrix, this.modelMatrix, roll * Math.PI / 180);
     const viewModelFov = Number(entity.fov) || 0;
     if (viewModelFov > 0) {
       perspective(this.viewModelProjection, Math.max(60, Math.min(140, viewModelFov)) * Math.PI / 180, camera.aspect, 1, 4096);
     } else {
-      copy(this.viewModelProjection, camera.projectionMatrix);
+      copy$1(this.viewModelProjection, camera.projectionMatrix);
     }
-    this.shader.setMatrices(gl, this.modelMatrix, create$4(), this.viewModelProjection);
+    this.shader.setMatrices(gl, this.modelMatrix, camera.viewMatrix, this.viewModelProjection);
     const body = Math.max(0, Math.trunc(entity.body || 0));
     for (let bodyPartIndex = 0; bodyPartIndex < gpuModel.bodyParts.length; ++bodyPartIndex) {
       const bodyPart = gpuModel.bodyParts[bodyPartIndex];
@@ -10891,7 +11623,11 @@ class StudioScene {
           Boolean(texture.flags & StudioTextureFlags.FullBright),
           1.08,
           [255, 255, 255],
-          Boolean(texture.flags & StudioTextureFlags.Chrome)
+          Boolean(texture.flags & StudioTextureFlags.Chrome),
+          texture.width,
+          texture.height,
+          camera.position,
+          this.chromeCameraRight
         );
         gl.bindTexture(gl.TEXTURE_2D, gpuModel.textures[mesh.textureIndex]);
         gl.drawArrays(gl.TRIANGLES, mesh.offset, mesh.count);
@@ -11512,7 +12248,7 @@ class Game {
       for (const entity of dynamicEntities) worldEntities.push(entity);
       this.renderPhase = "world";
       stageStarted = performance.now();
-      this.worldScene.draw(this.camera, worldEntities, this.lighting.values);
+      this.worldScene.draw(this.camera, worldEntities, this.lighting.values, true);
       worldMs = performance.now() - stageStarted;
       const wallhack = this.showReplayOpponents && this.mode === 1;
       const observed = wallhack ? this.player.getViewEntity() : 0;
@@ -11541,11 +12277,17 @@ class Game {
         this.lighting.values,
         this.sampleLightingForStudio
       );
+      this.worldScene.drawDeferredTransparentEntities(this.camera, this.lighting.values);
       if (opponents.length) {
         const gl = this.context.gl;
         gl.depthMask(true);
         gl.clear(gl.DEPTH_BUFFER_BIT);
-        this.studioScene.draw(this.camera, opponents, this.lighting.values, this.sampleLightingForStudio);
+        this.studioScene.draw(
+          this.camera,
+          opponents,
+          this.lighting.values,
+          this.sampleLightingForStudio
+        );
       }
       this.studioScene.drawViewModel(
         this.camera,
@@ -27737,8 +28479,8 @@ function mapArray(list, mapFn, options = {}) {
     function mapper(disposer) {
       disposers[j] = disposer;
       if (indexes) {
-        const [s, set] = createSignal(j);
-        indexes[j] = set;
+        const [s, set2] = createSignal(j);
+        indexes[j] = set2;
         return mapFn(newItems[j], s);
       }
       return mapFn(newItems[j]);
@@ -28063,26 +28805,26 @@ function isWrappable(obj) {
   let proto;
   return obj != null && typeof obj === "object" && (obj[$PROXY] || !(proto = Object.getPrototypeOf(obj)) || proto === Object.prototype || Array.isArray(obj));
 }
-function unwrap(item, set = /* @__PURE__ */ new Set()) {
+function unwrap(item, set2 = /* @__PURE__ */ new Set()) {
   let result, unwrapped, v, prop;
   if (result = item != null && item[$RAW]) return result;
-  if (!isWrappable(item) || set.has(item)) return item;
+  if (!isWrappable(item) || set2.has(item)) return item;
   if (Array.isArray(item)) {
     if (Object.isFrozen(item)) item = item.slice(0);
-    else set.add(item);
+    else set2.add(item);
     for (let i = 0, l = item.length; i < l; i++) {
       v = item[i];
-      if ((unwrapped = unwrap(v, set)) !== v) item[i] = unwrapped;
+      if ((unwrapped = unwrap(v, set2)) !== v) item[i] = unwrapped;
     }
   } else {
     if (Object.isFrozen(item)) item = Object.assign({}, item);
-    else set.add(item);
+    else set2.add(item);
     const keys = Object.keys(item), desc = Object.getOwnPropertyDescriptors(item);
     for (let i = 0, l = keys.length; i < l; i++) {
       prop = keys[i];
       if (desc[prop].get) continue;
       v = item[prop];
-      if ((unwrapped = unwrap(v, set)) !== v) item[prop] = unwrapped;
+      if ((unwrapped = unwrap(v, set2)) !== v) item[prop] = unwrapped;
     }
   }
   return item;
@@ -28096,11 +28838,11 @@ function getNodes(target, symbol) {
 }
 function getNode(nodes, property, value) {
   if (nodes[property]) return nodes[property];
-  const [s, set] = createSignal(value, {
+  const [s, set2] = createSignal(value, {
     equals: false,
     internal: true
   });
-  s.$ = set;
+  s.$ = set2;
   return nodes[property] = s;
 }
 function proxyDescriptor$1(target, property) {
@@ -28999,9 +29741,10 @@ function SpeedDownButton(props) {
   })();
 }
 delegateEvents(["click"]);
-var _tmpl$$3 = /* @__PURE__ */ template(`<div><div class=hlv-buttons><div class=hlv-buttons-left><div></div><div></div></div><div class=hlv-buttons-right>`);
+var _tmpl$$3 = /* @__PURE__ */ template(`<div><div class=hlv-buttons><div class=hlv-buttons-left><span style="min-width:34px;text-align:center;font-size:11px;font-family:ui-monospace, monospace">×</span><div></div><div></div></div><div class=hlv-buttons-right>`);
 function ReplayMode(props) {
   const gameState = useGameState();
+  const [playbackSpeed, setPlaybackSpeed] = createSignal(props.game.player.speed);
   const onPlayClick = () => {
     props.game.player.play();
   };
@@ -29010,17 +29753,19 @@ function ReplayMode(props) {
   };
   const onSpeedDown = () => {
     props.game.player.speedDown();
+    setPlaybackSpeed(props.game.player.speed);
   };
   const onSpeedUp = () => {
     props.game.player.speedUp();
+    setPlaybackSpeed(props.game.player.speed);
   };
   const onVolumeClick = () => {
     props.game.soundSystem.toggleMute();
   };
   return (() => {
-    var _el$ = _tmpl$$3(), _el$2 = _el$.firstChild, _el$3 = _el$2.firstChild, _el$4 = _el$3.firstChild;
-    _el$4.nextSibling;
-    var _el$6 = _el$3.nextSibling;
+    var _el$ = _tmpl$$3(), _el$2 = _el$.firstChild, _el$3 = _el$2.firstChild, _el$4 = _el$3.firstChild, _el$5 = _el$4.firstChild, _el$6 = _el$4.nextSibling;
+    _el$6.nextSibling;
+    var _el$8 = _el$3.nextSibling;
     insert(_el$, createComponent(Timeline, {
       get game() {
         return props.game;
@@ -29040,6 +29785,7 @@ function ReplayMode(props) {
     insert(_el$3, createComponent(SpeedUpButton, {
       onClick: () => onSpeedUp()
     }), _el$4);
+    insert(_el$4, playbackSpeed, _el$5);
     insert(_el$3, createComponent(VolumeButton, {
       onClick: () => onVolumeClick()
     }), null);
@@ -29049,18 +29795,26 @@ function ReplayMode(props) {
       }
     }), null);
     insert(_el$3, createComponent(Time, {}), null);
-    insert(_el$6, createComponent(SettingsButton, {
+    insert(_el$8, createComponent(SettingsButton, {
       get game() {
         return props.game;
       }
     }), null);
-    insert(_el$6, createComponent(FullscreenButton, {
+    insert(_el$8, createComponent(FullscreenButton, {
       active: true,
       get root() {
         return props.root;
       }
     }), null);
-    createRenderEffect(() => className(_el$, props.class));
+    createRenderEffect((_p$) => {
+      var _v$ = props.class, _v$2 = `Playback speed ${playbackSpeed()}x`;
+      _v$ !== _p$.e && className(_el$, _p$.e = _v$);
+      _v$2 !== _p$.t && setAttribute(_el$4, "aria-label", _p$.t = _v$2);
+      return _p$;
+    }, {
+      e: void 0,
+      t: void 0
+    });
     return _el$;
   })();
 }
@@ -30333,7 +31087,7 @@ function MatchAnalysis(props) {
   })();
 }
 delegateEvents(["click"]);
-var _tmpl$ = /* @__PURE__ */ template(`<label class=hlv-open-demo><span>Открыть DEM</span><input type=file accept=.dem,application/octet-stream>`), _tmpl$2 = /* @__PURE__ */ template(`<label class=hlv-spectator-picker><span>Наблюдать за</span><select>`), _tmpl$3 = /* @__PURE__ */ template(`<div class=hlv-admin-stats aria-label="Technical diagnostics"><div>Browser: </div><div>GPU: </div><div>Canvas: <!> · tab </div><div>Rendered FPS <!> avg · <!> 12s low · <!> min · RAF gaps &gt;33ms: </div><svg class=hlv-fps-graph viewBox="0 0 320 72"role=img aria-label="FPS history over the last 12 seconds"preserveAspectRatio=none><line class=hlv-fps-target x1=0 y1=16 x2=320 y2=16></line><polyline class=hlv-fps-line></polyline></svg><div>Latest frame <!> ms</div><div></div><div>Map: <!> · scale </div><div>World caches: </div><div>Light grid: </div><div>Asset load errors: `), _tmpl$4 = /* @__PURE__ */ template(`<span class=hlv-zoom-crosshair aria-hidden=true>`), _tmpl$5 = /* @__PURE__ */ template(`<button type=button aria-label="Увеличить миникарту / Expand minimap">`), _tmpl$6 = /* @__PURE__ */ template(`<div class=hlv-minimap><div class=hlv-minimap-toolbar><button type=button>MAP `), _tmpl$7 = /* @__PURE__ */ template(`<div class=hlv-hud-health><svg aria-label=HP viewBox="0 0 24 24"><path fill=currentColor d="M9 2h6v7h7v6h-7v7H9v-7H2V9h7z"></path></svg><span>`), _tmpl$8 = /* @__PURE__ */ template(`<div class=hlv-hud-armor><svg aria-label=Armor viewBox="0 0 24 24"><path fill=currentColor d="M12 1 3 5v6c0 6 4 10 9 12 5-2 9-6 9-12V5z"></path></svg><span>`), _tmpl$9 = /* @__PURE__ */ template(`<img alt>`), _tmpl$0 = /* @__PURE__ */ template(`<span>`), _tmpl$1 = /* @__PURE__ */ template(`<i>|`), _tmpl$10 = /* @__PURE__ */ template(`<span class=hlv-hud-secondary-ammo><img alt><span>`), _tmpl$11 = /* @__PURE__ */ template(`<div class=hlv-hud-ammo>`), _tmpl$12 = /* @__PURE__ */ template(`<div class=hlv-game-hud aria-label="Game HUD"><div class=hlv-chat aria-label=Chat></div><div class=hlv-vital-row>`), _tmpl$13 = /* @__PURE__ */ template(`<div class=hlv-killfeed aria-label="Kill feed">`), _tmpl$14 = /* @__PURE__ */ template(`<div class=hlv-match-state aria-label="Match state"><div class=hlv-match-timer>:</div><div class=hlv-match-score> : `), _tmpl$15 = /* @__PURE__ */ template(`<div class=hlv-app><div class=hlv-viewport><div class=hlv-title></div><div class=hlv-fps aria-label="Frames per second">FPS </div><button type=button class=hlv-screen>`), _tmpl$16 = /* @__PURE__ */ template(`<option>`), _tmpl$17 = /* @__PURE__ */ template(`<div class=hlv-context-menu><div class=hlv-context-title>About this player</div><div class=hlv-context-note>Fixes and improvements by Kv4sMan</div><button type=button>`), _tmpl$18 = /* @__PURE__ */ template(`<div class=hlv-crosshair aria-hidden=true>`), _tmpl$19 = /* @__PURE__ */ template(`<div class=hlv-chat-line>`), _tmpl$20 = /* @__PURE__ */ template(`<div class=hlv-killfeed-entry><span class=hlv-killfeed-killer></span><span class=hlv-killfeed-weapon></span><span class=hlv-killfeed-victim>`);
+var _tmpl$ = /* @__PURE__ */ template(`<label class=hlv-open-demo><span>Открыть DEM</span><input type=file accept=.dem,application/octet-stream>`), _tmpl$2 = /* @__PURE__ */ template(`<label class=hlv-spectator-picker><span>Наблюдать за</span><select>`), _tmpl$3 = /* @__PURE__ */ template(`<div class=hlv-admin-stats aria-label="Technical diagnostics"><div>Browser: </div><div>GPU: </div><div>Canvas: <!> · tab </div><div>Rendered FPS <!> avg · <!> 12s low · <!> min · RAF gaps &gt;33ms: </div><svg class=hlv-fps-graph viewBox="0 0 320 72"role=img aria-label="FPS history over the last 12 seconds"preserveAspectRatio=none><line class=hlv-fps-target x1=0 y1=16 x2=320 y2=16></line><polyline class=hlv-fps-line></polyline></svg><div>Latest frame <!> ms</div><div></div><div>Map: <!> · scale </div><div>World caches: </div><div>Light grid: </div><div>Asset load errors: `), _tmpl$4 = /* @__PURE__ */ template(`<span class=hlv-zoom-crosshair aria-hidden=true style=top:50%>`), _tmpl$5 = /* @__PURE__ */ template(`<button type=button aria-label="Увеличить миникарту / Expand minimap">`), _tmpl$6 = /* @__PURE__ */ template(`<div class=hlv-minimap><div class=hlv-minimap-toolbar><button type=button>MAP `), _tmpl$7 = /* @__PURE__ */ template(`<div class=hlv-hud-health><svg aria-label=HP viewBox="0 0 24 24"><path fill=currentColor d="M9 2h6v7h7v6h-7v7H9v-7H2V9h7z"></path></svg><span>`), _tmpl$8 = /* @__PURE__ */ template(`<div class=hlv-hud-armor><svg aria-label=Armor viewBox="0 0 24 24"><path fill=currentColor d="M12 1 3 5v6c0 6 4 10 9 12 5-2 9-6 9-12V5z"></path></svg><span>`), _tmpl$9 = /* @__PURE__ */ template(`<img alt>`), _tmpl$0 = /* @__PURE__ */ template(`<span>`), _tmpl$1 = /* @__PURE__ */ template(`<i>|`), _tmpl$10 = /* @__PURE__ */ template(`<span class=hlv-hud-secondary-ammo><img alt><span>`), _tmpl$11 = /* @__PURE__ */ template(`<div class=hlv-hud-ammo>`), _tmpl$12 = /* @__PURE__ */ template(`<div class=hlv-game-hud aria-label="Game HUD"><div class=hlv-chat aria-label=Chat></div><div class=hlv-vital-row>`), _tmpl$13 = /* @__PURE__ */ template(`<div class=hlv-killfeed aria-label="Kill feed">`), _tmpl$14 = /* @__PURE__ */ template(`<div class=hlv-match-state aria-label="Match state"><div class=hlv-match-timer>:</div><div class=hlv-match-score> : `), _tmpl$15 = /* @__PURE__ */ template(`<div class=hlv-app><div class=hlv-viewport><div class=hlv-title></div><div class=hlv-fps aria-label="Frames per second">FPS </div><button type=button class=hlv-screen>`), _tmpl$16 = /* @__PURE__ */ template(`<option>`), _tmpl$17 = /* @__PURE__ */ template(`<div class=hlv-context-menu><div class=hlv-context-title>About this player</div><div class=hlv-context-note>Fixes and improvements by Kv4sMan</div><button type=button>`), _tmpl$18 = /* @__PURE__ */ template(`<div class=hlv-crosshair aria-hidden=true style=top:50%>`), _tmpl$19 = /* @__PURE__ */ template(`<div class=hlv-chat-line>`), _tmpl$20 = /* @__PURE__ */ template(`<div class=hlv-killfeed-entry><span class=hlv-killfeed-killer></span><span class=hlv-killfeed-weapon></span><span class=hlv-killfeed-victim>`);
 function App(props) {
   let screen2 = null;
   let fadeOut = void 0;

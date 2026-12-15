@@ -11,6 +11,7 @@ Tampermonkey distribution of the modified HLTV demo viewer by Kv4sMan.
 - Optional weapon bob toggle
 - Paused, background, and offscreen player instances stop rendering and background UI timers
 - Rendering optimizations: bounded caches, spatially indexed light sampling, reduced per-frame DOM reads and allocations
+- GoldSrc render order for translucent sprites and beams, so depth-tested effects correctly composite with player models
 
 ## Install
 
