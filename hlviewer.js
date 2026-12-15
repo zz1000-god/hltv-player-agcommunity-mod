@@ -6892,47 +6892,16 @@ const updateGame = (game, state, dt) => {
   }
   const selectedEntity = state.entities[selectedViewEntity];
   const selectedVitals = state.vitals?.[selectedViewEntity];
-  const selectedIsDead = Boolean(selectedEntity && (Number(selectedEntity.deadflag) > 0 || Number.isFinite(Number(selectedEntity.health)) && Number(selectedEntity.health) <= 0 || selectedVitals?.alive === false || selectedVitals?.health === 0));
   const selectedHasFreshLivingStateAfterDeath = Boolean(
     latestObservedDeath && state.entityStateTime > latestObservedDeath.time && (Number(selectedEntity?.health) > 0 && Number(selectedEntity?.deadflag) <= 0 || selectedVitals?.alive === true && selectedVitals.health !== 0)
   );
-  const isLivingCameraTarget = (index) => {
-    if (index <= 0 || index > 32 || index === selectedViewEntity) return false;
-    const entity = state.entities[index];
-    if (!entity?.modelindex || game.player.replay?.playerInfos?.[index]?.spectator) return false;
-    const vitals2 = state.vitals?.[index];
-    let deathAfterTarget;
-    for (let eventIndex = (game.player.replay?.deathEvents?.length || 0) - 1; eventIndex >= 0; eventIndex--) {
-      const event = game.player.replay.deathEvents[eventIndex];
-      if (event.victimIndex === index && event.time <= game.player.currentTime) {
-        deathAfterTarget = event;
-        break;
-      }
-    }
-    const entityDead = Number(entity.deadflag) > 0 || Number.isFinite(Number(entity.health)) && Number(entity.health) <= 0 || vitals2?.alive === false || vitals2?.health === 0;
-    const hasFreshLivingState = Boolean(
-      deathAfterTarget && state.entityStateTime > deathAfterTarget.time && (Number(entity.health) > 0 && Number(entity.deadflag) <= 0 || vitals2?.alive === true && vitals2.health !== 0)
-    );
-    return !entityDead && (!deathAfterTarget || hasFreshLivingState);
-  };
-  let cameraViewEntity = selectedViewEntity;
-  if (game.player.replay?.isHltv && latestObservedDeath && (selectedIsDead || !selectedHasFreshLivingStateAfterDeath)) {
-    const recordedTarget = state.viewEntity;
-    const candidates = [recordedTarget, latestObservedDeath.killerIndex];
-    for (let index = 1; index <= 32; index++) {
-      if (!candidates.includes(index)) candidates.push(index);
-    }
-    cameraViewEntity = candidates.find(
-      (index) => index !== selectedViewEntity && isLivingCameraTarget(index)
-    ) || selectedViewEntity;
-  }
-  const viewEntity = cameraViewEntity;
+  const viewEntity = selectedViewEntity;
   const chaseTargetEntity = viewEntity > 0 ? state.entities[viewEntity] : void 0;
   const observedEntity = game.player.replay?.isHltv && viewEntity > 0 ? state.entities[viewEntity] : void 0;
   const observedVitals = state.vitals?.[viewEntity];
   const observedIsDead = Boolean(observedEntity && (Number(observedEntity.deadflag) > 0 || Number.isFinite(Number(observedEntity.health)) && Number(observedEntity.health) <= 0 || observedVitals?.alive === false || observedVitals?.health === 0));
   const holdCameraForDeath = observedIsDead || Boolean(
-    cameraViewEntity === selectedViewEntity && latestObservedDeath && !selectedHasFreshLivingStateAfterDeath
+    latestObservedDeath && !selectedHasFreshLivingStateAfterDeath
   );
   const entitySnapshotAge = Math.max(
     0,
@@ -31518,7 +31487,7 @@ function MatchAnalysis(props) {
   })();
 }
 delegateEvents(["click"]);
-const PLAYER_BUILD_VERSION = "1.0.35";
+const PLAYER_BUILD_VERSION = "1.0.36";
 var _tmpl$ = /* @__PURE__ */ template(`<label class=hlv-open-demo><span>Открыть DEM</span><input type=file accept=.dem,application/octet-stream>`), _tmpl$2 = /* @__PURE__ */ template(`<label class=hlv-spectator-picker><span>Наблюдать за</span><select>`), _tmpl$3 = /* @__PURE__ */ template(`<div class=hlv-admin-stats aria-label="Technical diagnostics"><div>Browser: </div><div>GPU: </div><div>Canvas: <!> · tab </div><div>Rendered FPS <!> avg · <!> 12s low · <!> min · RAF gaps &gt;33ms: </div><svg class=hlv-fps-graph viewBox="0 0 320 72"role=img aria-label="FPS history over the last 12 seconds"preserveAspectRatio=none><line class=hlv-fps-target x1=0 y1=16 x2=320 y2=16></line><polyline class=hlv-fps-line></polyline></svg><div>Latest frame <!> ms</div><div></div><div>Map: <!> · scale </div><div>World caches: </div><div>Light grid: </div><div>Asset load errors: `), _tmpl$4 = /* @__PURE__ */ template(`<span class=hlv-zoom-crosshair aria-hidden=true style=top:50%>`), _tmpl$5 = /* @__PURE__ */ template(`<button type=button aria-label="Увеличить миникарту / Expand minimap">`), _tmpl$6 = /* @__PURE__ */ template(`<div class=hlv-minimap><div class=hlv-minimap-toolbar><button type=button>MAP `), _tmpl$7 = /* @__PURE__ */ template(`<div class=hlv-hud-health><svg aria-label=HP viewBox="0 0 24 24"><path fill=currentColor d="M9 2h6v7h7v6h-7v7H9v-7H2V9h7z"></path></svg><span>`), _tmpl$8 = /* @__PURE__ */ template(`<div class=hlv-hud-armor><svg aria-label=Armor viewBox="0 0 24 24"><path fill=currentColor d="M12 1 3 5v6c0 6 4 10 9 12 5-2 9-6 9-12V5z"></path></svg><span>`), _tmpl$9 = /* @__PURE__ */ template(`<img alt>`), _tmpl$0 = /* @__PURE__ */ template(`<span>`), _tmpl$1 = /* @__PURE__ */ template(`<i>|`), _tmpl$10 = /* @__PURE__ */ template(`<span class=hlv-hud-secondary-ammo><img alt><span>`), _tmpl$11 = /* @__PURE__ */ template(`<div class=hlv-hud-ammo>`), _tmpl$12 = /* @__PURE__ */ template(`<div class=hlv-game-hud aria-label="Game HUD"><div class=hlv-chat aria-label=Chat></div><div class=hlv-vital-row>`), _tmpl$13 = /* @__PURE__ */ template(`<div class=hlv-killfeed aria-label="Kill feed">`), _tmpl$14 = /* @__PURE__ */ template(`<div class=hlv-match-state aria-label="Match state"><div class=hlv-match-timer>:</div><div class=hlv-match-score> : `), _tmpl$15 = /* @__PURE__ */ template(`<div class=hlv-app><div class=hlv-viewport><div class=hlv-title></div><div class=hlv-fps aria-label="Frames per second">FPS </div><button type=button class=hlv-screen>`), _tmpl$16 = /* @__PURE__ */ template(`<option>`), _tmpl$17 = /* @__PURE__ */ template(`<div class=hlv-context-menu><div class=hlv-context-title>About this player</div><div class=hlv-context-note>Fixes and improvements by Kv4sMan</div><div class=hlv-context-version>Player build v</div><button type=button>`), _tmpl$18 = /* @__PURE__ */ template(`<div class=hlv-crosshair aria-hidden=true style=top:50%>`), _tmpl$19 = /* @__PURE__ */ template(`<div class=hlv-chat-line>`), _tmpl$20 = /* @__PURE__ */ template(`<div class=hlv-killfeed-entry><span class=hlv-killfeed-killer></span><span class=hlv-killfeed-weapon></span><span class=hlv-killfeed-victim>`);
 function App(props) {
   let screen2 = null;
