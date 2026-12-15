@@ -6452,6 +6452,8 @@ class Context {
       console.error(`Could not initialize shader: ${reason}`);
       return null;
     }
+    gl.deleteShader(vertexShader);
+    gl.deleteShader(fragmentShader);
     gl.useProgram(program);
     const attributes = {};
     for (let i = 0; i < params.attributeNames.length; ++i) {
@@ -9125,6 +9127,9 @@ class SkyShader {
   useProgram(gl) {
     gl.useProgram(this.program);
   }
+  dispose(gl) {
+    gl.deleteProgram(this.program);
+  }
   setViewMatrix(gl, matrix) {
     gl.uniformMatrix4fv(this.uViewMx, false, matrix);
   }
@@ -9160,14 +9165,28 @@ class SkyScene {
     }
     return new SkyScene({ context, shader });
   }
+  clearMapResources() {
+    const gl = this.context.gl;
+    if (this.vertexBuffer) gl.deleteBuffer(this.vertexBuffer);
+    if (this.indexBuffer) gl.deleteBuffer(this.indexBuffer);
+    if (this.texture) gl.deleteTexture(this.texture);
+    this.vertexBuffer = null;
+    this.indexBuffer = null;
+    this.texture = null;
+    this.isReady = false;
+  }
+  dispose() {
+    const gl = this.context.gl;
+    this.clearMapResources();
+    this.shader.dispose(gl);
+  }
   changeMap(bsp) {
+    this.clearMapResources();
     const sideNames = bsp.skies.map((sky) => sky.name.slice(-2).toLowerCase());
     if (bsp.skies.length === 0) {
-      this.isReady = false;
       return;
     }
     if (bsp.skies.length !== 6 || new Set(sideNames).size !== 6) {
-      this.isReady = false;
       console.warn("Skybox needs six unique sides:", sideNames);
       return;
     }
@@ -9587,6 +9606,9 @@ class MainShader {
   }
   useProgram(gl) {
     gl.useProgram(this.program);
+  }
+  dispose(gl) {
+    gl.deleteProgram(this.program);
   }
   setModelMatrix(gl, matrix) {
     gl.uniformMatrix4fv(this.uModelMx, false, matrix);
@@ -10291,6 +10313,20 @@ class WorldScene {
     this.loadSpriteTextures(bsp);
     this.loadLightmap(bsp);
     this.bsp = bsp;
+  }
+  dispose() {
+    const gl = this.context.gl;
+    for (const texture of this.textures) gl.deleteTexture(texture.handle);
+    if (this.lightmap) gl.deleteTexture(this.lightmap.handle);
+    gl.deleteBuffer(this.buffer);
+    gl.deleteBuffer(this.beamBuffer);
+    this.textures = [];
+    this.sprites = {};
+    this.lightmap = null;
+    this.lightingCache.clear();
+    this.glowVisibilityCache.clear();
+    this.lightingGrid.clear();
+    this.shader.dispose(gl);
   }
   buildLightingGrid() {
     const world = this.sceneInfo.models[0];
@@ -11304,6 +11340,9 @@ class StudioShader {
   use(gl) {
     gl.useProgram(this.program);
   }
+  dispose(gl) {
+    gl.deleteProgram(this.program);
+  }
   setMatrices(gl, model, view2, projection) {
     gl.uniformMatrix4fv(this.uniforms.modelMatrix, false, model);
     gl.uniformMatrix4fv(this.uniforms.viewMatrix, false, view2);
@@ -11422,6 +11461,11 @@ class StudioScene {
     }
     this.models.clear();
     this.animationCache.clear();
+  }
+  dispose() {
+    const gl = this.context.gl;
+    this.clear();
+    this.shader.dispose(gl);
   }
   changeModels(models) {
     this.clear();
@@ -12648,6 +12692,9 @@ class Game {
     document.removeEventListener("visibilitychange", this.onVisibilityChange);
     window.removeEventListener("blur", this.onWindowBlur);
     window.removeEventListener("focus", this.onWindowFocus);
+    this.worldScene.dispose();
+    this.skyScene.dispose();
+    this.studioScene.dispose();
     this.canvas.remove();
   }
   update(dt) {
@@ -31491,7 +31538,7 @@ function MatchAnalysis(props) {
   })();
 }
 delegateEvents(["click"]);
-const PLAYER_BUILD_VERSION = "1.0.38";
+const PLAYER_BUILD_VERSION = "1.0.39";
 var _tmpl$ = /* @__PURE__ */ template(`<label class=hlv-open-demo><span>Открыть DEM</span><input type=file accept=.dem,application/octet-stream>`), _tmpl$2 = /* @__PURE__ */ template(`<label class=hlv-spectator-picker><span>Наблюдать за</span><select>`), _tmpl$3 = /* @__PURE__ */ template(`<div class=hlv-admin-stats aria-label="Technical diagnostics"><div>Browser: </div><div>GPU: </div><div>Canvas: <!> · tab </div><div>Rendered FPS <!> avg · <!> 12s low · <!> min · RAF gaps &gt;33ms: </div><svg class=hlv-fps-graph viewBox="0 0 320 72"role=img aria-label="FPS history over the last 12 seconds"preserveAspectRatio=none><line class=hlv-fps-target x1=0 y1=16 x2=320 y2=16></line><polyline class=hlv-fps-line></polyline></svg><div>Latest frame <!> ms</div><div></div><div>Map: <!> · scale </div><div>World caches: </div><div>Light grid: </div><div>Asset load errors: `), _tmpl$4 = /* @__PURE__ */ template(`<span class=hlv-zoom-crosshair aria-hidden=true style=top:50%>`), _tmpl$5 = /* @__PURE__ */ template(`<button type=button aria-label="Увеличить миникарту / Expand minimap">`), _tmpl$6 = /* @__PURE__ */ template(`<div class=hlv-minimap><div class=hlv-minimap-toolbar><button type=button>MAP `), _tmpl$7 = /* @__PURE__ */ template(`<div class=hlv-hud-health><svg aria-label=HP viewBox="0 0 24 24"><path fill=currentColor d="M9 2h6v7h7v6h-7v7H9v-7H2V9h7z"></path></svg><span>`), _tmpl$8 = /* @__PURE__ */ template(`<div class=hlv-hud-armor><svg aria-label=Armor viewBox="0 0 24 24"><path fill=currentColor d="M12 1 3 5v6c0 6 4 10 9 12 5-2 9-6 9-12V5z"></path></svg><span>`), _tmpl$9 = /* @__PURE__ */ template(`<img alt>`), _tmpl$0 = /* @__PURE__ */ template(`<span>`), _tmpl$1 = /* @__PURE__ */ template(`<i>|`), _tmpl$10 = /* @__PURE__ */ template(`<span class=hlv-hud-secondary-ammo><img alt><span>`), _tmpl$11 = /* @__PURE__ */ template(`<div class=hlv-hud-ammo>`), _tmpl$12 = /* @__PURE__ */ template(`<div class=hlv-game-hud aria-label="Game HUD"><div class=hlv-chat aria-label=Chat></div><div class=hlv-vital-row>`), _tmpl$13 = /* @__PURE__ */ template(`<div class=hlv-killfeed aria-label="Kill feed">`), _tmpl$14 = /* @__PURE__ */ template(`<div class=hlv-match-state aria-label="Match state"><div class=hlv-match-timer>:</div><div class=hlv-match-score> : `), _tmpl$15 = /* @__PURE__ */ template(`<div class=hlv-app><div class=hlv-viewport><div class=hlv-title></div><div class=hlv-fps aria-label="Frames per second">FPS </div><button type=button class=hlv-screen>`), _tmpl$16 = /* @__PURE__ */ template(`<option>`), _tmpl$17 = /* @__PURE__ */ template(`<div class=hlv-context-menu><div class=hlv-context-title>About this player</div><div class=hlv-context-note>Fixes and improvements by Kv4sMan</div><div class=hlv-context-version>Player build v</div><button type=button>`), _tmpl$18 = /* @__PURE__ */ template(`<div class=hlv-crosshair aria-hidden=true style=top:50%>`), _tmpl$19 = /* @__PURE__ */ template(`<div class=hlv-chat-line>`), _tmpl$20 = /* @__PURE__ */ template(`<div class=hlv-killfeed-entry><span class=hlv-killfeed-killer></span><span class=hlv-killfeed-weapon></span><span class=hlv-killfeed-victim>`);
 function App(props) {
   let screen2 = null;
@@ -32521,7 +32568,6 @@ var HLViewer;
       return game.canvas.toDataURL("image/jpeg", width > 352 ? 0.9 : 0.8);
     } finally {
       capture.destroy();
-      capture.game.context.gl.getExtension("WEBGL_lose_context")?.loseContext();
     }
   }
   HLViewer2.previewClip = previewClip;
