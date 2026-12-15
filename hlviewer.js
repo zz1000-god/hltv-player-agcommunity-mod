@@ -944,15 +944,16 @@ class Sound {
   }
   static async create(buffer) {
     const decoded = await SoundSystem.getContext().decodeAudioData(buffer.slice(0));
-    const loop = Sound.readGoldSrcLoop(buffer, decoded.sampleRate, decoded.duration);
+    const loop = Sound.readGoldSrcLoop(buffer, decoded.duration);
     return new Sound(decoded, loop?.start ?? null, loop?.end ?? null);
   }
-  static readGoldSrcLoop(buffer, sampleRate, duration) {
+  static readGoldSrcLoop(buffer, duration) {
     if (buffer.byteLength < 12) return null;
     const view2 = new DataView(buffer);
     const text = (offset, length2) => String.fromCharCode(...new Uint8Array(buffer, offset, length2));
     if (text(0, 4) !== "RIFF" || text(8, 4) !== "WAVE") return null;
     let cueOffset = -1;
+    let wavSampleRate = 0;
     let loopStartSamples = -1;
     let loopLengthSamples = -1;
     for (let offset = 12; offset + 8 <= buffer.byteLength; ) {
@@ -960,7 +961,9 @@ class Sound {
       const dataOffset = offset + 8;
       if (dataOffset + chunkSize > buffer.byteLength) break;
       const chunk = text(offset, 4);
-      if (chunk === "cue " && chunkSize >= 28 && view2.getUint32(dataOffset, true) > 0) {
+      if (chunk === "fmt " && chunkSize >= 8) {
+        wavSampleRate = view2.getUint32(dataOffset + 4, true);
+      } else if (chunk === "cue " && chunkSize >= 28 && view2.getUint32(dataOffset, true) > 0) {
         cueOffset = offset;
         loopStartSamples = view2.getUint32(dataOffset + 24, true);
       } else if (chunk === "LIST" && cueOffset >= 0 && offset > cueOffset && chunkSize >= 24 && text(dataOffset + 20, 4) === "mark") {
@@ -969,10 +972,10 @@ class Sound {
       }
       offset = dataOffset + chunkSize + (chunkSize & 1);
     }
-    if (loopStartSamples < 0 || loopLengthSamples <= 0 || sampleRate <= 0) return null;
-    const start = loopStartSamples / sampleRate;
-    const end = (loopStartSamples + loopLengthSamples) / sampleRate;
-    if (start < 0 || end <= start || end > duration + 1 / sampleRate) return null;
+    if (loopStartSamples < 0 || loopLengthSamples <= 0 || wavSampleRate <= 0) return null;
+    const start = loopStartSamples / wavSampleRate;
+    const end = (loopStartSamples + loopLengthSamples) / wavSampleRate;
+    if (start < 0 || end <= start || end > duration + 1 / wavSampleRate) return null;
     return { start, end: Math.min(end, duration) };
   }
 }
@@ -6933,6 +6936,11 @@ const updateGame = (game, state, dt) => {
     Number(observedEntity["angles[1]"]) || 0,
     0
   ] : state.cameraRot;
+  const deathCameraFallback = observedEntity ? [
+    (Number(observedEntity["origin[0]"]) || 0) + observedVelocity[0] * entitySnapshotAge,
+    (Number(observedEntity["origin[1]"]) || 0) + observedVelocity[1] * entitySnapshotAge,
+    (Number(observedEntity["origin[2]"]) || 0) + observedVelocity[2] * entitySnapshotAge + (Number(observedEntity.usehull) === 1 ? 12 : 28)
+  ] : null;
   const chaseRotationTarget = chaseTargetEntity ? [
     ((((Number(chaseTargetEntity["angles[0]"]) || 0) + 180) % 360 + 360) % 360 - 180) * -3,
     Number(chaseTargetEntity["angles[1]"]) || 0,
@@ -6941,8 +6949,8 @@ const updateGame = (game, state, dt) => {
   if (game.usesReplayCamera) {
     if (holdCameraForDeath) {
       const saved = game.player.lastAliveCameraPose;
-      const savedPosition = saved?.position || (state.cameraPos?.every((value) => Number.isFinite(value) && Math.abs(value) < 32768) ? state.cameraPos : game.camera.position);
-      const savedRotation = saved?.rotation || (state.cameraRot?.every(Number.isFinite) ? state.cameraRot : game.camera.rotation.map((angle) => angle * 180 / Math.PI));
+      const savedPosition = saved?.position || (game.player.cameraMode === "first-person" && deathCameraFallback ? deathCameraFallback : state.cameraPos?.every((value) => Number.isFinite(value) && Math.abs(value) < 32768) ? state.cameraPos : game.camera.position);
+      const savedRotation = saved?.rotation || (game.player.cameraMode === "first-person" && observedEntity ? cameraRotationTarget : state.cameraRot?.every(Number.isFinite) ? state.cameraRot : game.camera.rotation.map((angle) => angle * 180 / Math.PI));
       game.presentation.cameraPos = [...savedPosition];
       game.presentation.cameraRot = [...savedRotation];
     } else if (game.player.cameraMode === "first-person") {
@@ -7522,6 +7530,7 @@ class ReplayPlayer {
   setCameraMode(mode) {
     if (this.cameraMode === mode) return;
     this.cameraMode = mode;
+    this.lastAliveCameraPose = null;
     if (mode === "free-chase") {
       const target = this.state.entities[this.getViewEntity()];
       if (target) {
@@ -7582,6 +7591,7 @@ class ReplayPlayer {
     if (!this.replay) return;
     if (!silent) this.events.emit("beforeseek");
     this.pendingFrame = void 0;
+    this.lastAliveCameraPose = null;
     this.lastEventSoundTimes.clear();
     this.lastNetworkSoundMessageTimes.clear();
     const t = Math.max(this.clip?.startTime ?? 0, Math.min(this.replay.length, value));
@@ -8324,7 +8334,7 @@ class ReplayPlayer {
                 sound,
                 channel,
                 volume,
-                true,
+                false,
                 (msgSound.pitch || 100) / 100,
                 0
               );
@@ -31474,7 +31484,7 @@ function MatchAnalysis(props) {
   })();
 }
 delegateEvents(["click"]);
-const PLAYER_BUILD_VERSION = "1.0.32";
+const PLAYER_BUILD_VERSION = "1.0.34";
 var _tmpl$ = /* @__PURE__ */ template(`<label class=hlv-open-demo><span>Открыть DEM</span><input type=file accept=.dem,application/octet-stream>`), _tmpl$2 = /* @__PURE__ */ template(`<label class=hlv-spectator-picker><span>Наблюдать за</span><select>`), _tmpl$3 = /* @__PURE__ */ template(`<div class=hlv-admin-stats aria-label="Technical diagnostics"><div>Browser: </div><div>GPU: </div><div>Canvas: <!> · tab </div><div>Rendered FPS <!> avg · <!> 12s low · <!> min · RAF gaps &gt;33ms: </div><svg class=hlv-fps-graph viewBox="0 0 320 72"role=img aria-label="FPS history over the last 12 seconds"preserveAspectRatio=none><line class=hlv-fps-target x1=0 y1=16 x2=320 y2=16></line><polyline class=hlv-fps-line></polyline></svg><div>Latest frame <!> ms</div><div></div><div>Map: <!> · scale </div><div>World caches: </div><div>Light grid: </div><div>Asset load errors: `), _tmpl$4 = /* @__PURE__ */ template(`<span class=hlv-zoom-crosshair aria-hidden=true style=top:50%>`), _tmpl$5 = /* @__PURE__ */ template(`<button type=button aria-label="Увеличить миникарту / Expand minimap">`), _tmpl$6 = /* @__PURE__ */ template(`<div class=hlv-minimap><div class=hlv-minimap-toolbar><button type=button>MAP `), _tmpl$7 = /* @__PURE__ */ template(`<div class=hlv-hud-health><svg aria-label=HP viewBox="0 0 24 24"><path fill=currentColor d="M9 2h6v7h7v6h-7v7H9v-7H2V9h7z"></path></svg><span>`), _tmpl$8 = /* @__PURE__ */ template(`<div class=hlv-hud-armor><svg aria-label=Armor viewBox="0 0 24 24"><path fill=currentColor d="M12 1 3 5v6c0 6 4 10 9 12 5-2 9-6 9-12V5z"></path></svg><span>`), _tmpl$9 = /* @__PURE__ */ template(`<img alt>`), _tmpl$0 = /* @__PURE__ */ template(`<span>`), _tmpl$1 = /* @__PURE__ */ template(`<i>|`), _tmpl$10 = /* @__PURE__ */ template(`<span class=hlv-hud-secondary-ammo><img alt><span>`), _tmpl$11 = /* @__PURE__ */ template(`<div class=hlv-hud-ammo>`), _tmpl$12 = /* @__PURE__ */ template(`<div class=hlv-game-hud aria-label="Game HUD"><div class=hlv-chat aria-label=Chat></div><div class=hlv-vital-row>`), _tmpl$13 = /* @__PURE__ */ template(`<div class=hlv-killfeed aria-label="Kill feed">`), _tmpl$14 = /* @__PURE__ */ template(`<div class=hlv-match-state aria-label="Match state"><div class=hlv-match-timer>:</div><div class=hlv-match-score> : `), _tmpl$15 = /* @__PURE__ */ template(`<div class=hlv-app><div class=hlv-viewport><div class=hlv-title></div><div class=hlv-fps aria-label="Frames per second">FPS </div><button type=button class=hlv-screen>`), _tmpl$16 = /* @__PURE__ */ template(`<option>`), _tmpl$17 = /* @__PURE__ */ template(`<div class=hlv-context-menu><div class=hlv-context-title>About this player</div><div class=hlv-context-note>Fixes and improvements by Kv4sMan</div><div class=hlv-context-version>Player build v</div><button type=button>`), _tmpl$18 = /* @__PURE__ */ template(`<div class=hlv-crosshair aria-hidden=true style=top:50%>`), _tmpl$19 = /* @__PURE__ */ template(`<div class=hlv-chat-line>`), _tmpl$20 = /* @__PURE__ */ template(`<div class=hlv-killfeed-entry><span class=hlv-killfeed-killer></span><span class=hlv-killfeed-weapon></span><span class=hlv-killfeed-victim>`);
 function App(props) {
   let screen2 = null;
