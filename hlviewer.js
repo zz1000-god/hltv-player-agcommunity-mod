@@ -6933,6 +6933,7 @@ const updateGame = (game, state, dt) => {
   const playerFov = state.playerHud[viewEntity]?.fov;
   const explicitHltvFov = playerFov !== void 0 && Number.isFinite(state.playerHud[viewEntity]?.fovUpdatedAt) ? playerFov : viewEntity === state.viewEntity && Number.isFinite(state.messageFovTime) ? state.messageFov ?? void 0 : void 0;
   const recordedFov = isHltv ? explicitHltvFov ?? observedEntity?.fov : state.fov;
+  const presentationTimestampMs = performance.now();
   const modelResources = map?.resources?.models || [];
   const renderEntity = (entity, index, isStatic = false) => {
     if (!entity || !entity.modelindex || game.followsPlayer && !isStatic && index === viewEntity) return [];
@@ -7071,6 +7072,7 @@ const updateGame = (game, state, dt) => {
     const animationStartedAt = forcedDeathStart !== void 0 ? forcedDeathStart : unchangedAnimTime && cached?.animationStartedAt !== void 0 ? cached.animationStartedAt : validEntityAnimTime ? entityAnimTime : game.player.currentTime;
     const gaitAnimationStartedAt = cached?.gaitSequence === activeGaitSequence && cached.gaitAnimationStartedAt !== void 0 ? cached.gaitAnimationStartedAt : game.player.currentTime;
     const presentation = {
+      sampleTimeMs: presentationTimestampMs,
       // Do not low-pass player transforms: the old exponential smoothing added
       // visible trailing, making foot motion look like it was sliding.
       origin: playerInfo ? gaitOrigin : smoothVector(cached?.origin || null, targetOrigin),
@@ -7099,7 +7101,7 @@ const updateGame = (game, state, dt) => {
         ...entity,
         ...beam,
         sequence,
-        frame: networkFrame,
+        frame: model.startsWith("*") ? Number(entity.frame) || 0 : networkFrame,
         framerate: settledCorpse ? 0 : forcedDeathStart !== void 0 ? 1 : Number.isFinite(Number(animationEntity.framerate)) ? Number(animationEntity.framerate) : 1,
         "blending[0]": settledCorpse ? 0 : animationEntity["blending[0]"],
         "blending[1]": settledCorpse ? 0 : animationEntity["blending[1]"],
@@ -7179,7 +7181,10 @@ const updateGame = (game, state, dt) => {
   const lastScopedShot = scopedShots ? lastScopedCrossbowShot(scopedShots, game.player.currentTime) : -Infinity;
   const explicitFovIsStale = lastScopedShot > -Infinity && (state.playerHud[viewEntity]?.fovUpdatedAt ?? state.messageFovTime ?? -Infinity) < lastScopedShot;
   const shotZoom = inferredCrossbowZoom && (explicitHltvFov == null || explicitFovIsStale);
-  const resolvedFov = resolveZoomFov(game.view.values.fov, shotZoom ? 20 : recordedFov);
+  const resolvedFov = resolveZoomFov(
+    game.view.values.fov,
+    weaponId === 6 ? shotZoom ? 20 : recordedFov : void 0
+  );
   game.camera.setHorizontalFov(game.followsPlayer ? resolvedFov : game.view.values.fov);
   const reserveAmmoFields = {
     2: "ammo_9mm",
@@ -7352,6 +7357,9 @@ class ReplayPlayer {
     this.nextKillFeedId = 1;
     this.observedPlayerIndex = 0;
     this.cameraMode = "first-person";
+    this.tempEntityNext = [0, 0, 0];
+    this.tempEntityContact = [0, 0, 0];
+    this.followSegmentScratch = [];
     this.reset();
     this.game = game;
     this.state = new ReplayState();
@@ -8651,9 +8659,14 @@ class ReplayPlayer {
     }
   }
   updateTempEntities(time, dt) {
-    const followSegments = [];
-    const activeEntities = this.game.tempEntities.filter((entity) => {
-      if (entity.expiresAt <= time) return false;
+    const entities = this.game.tempEntities;
+    const entityCount = entities.length;
+    let activeCount = 0;
+    const followSegments = this.followSegmentScratch;
+    followSegments.length = 0;
+    for (let entityIndex = 0; entityIndex < entityCount; ++entityIndex) {
+      const entity = entities[entityIndex];
+      if (entity.expiresAt <= time) continue;
       const age = Math.max(0, time - entity.createdAt);
       if (entity.followViewMuzzle) {
         const attachment = this.game.studioScene.getViewModelAttachment(
@@ -8669,7 +8682,7 @@ class ReplayPlayer {
         }
       } else if (entity.followMuzzleEntity) {
         const target = this.state.entities[entity.followMuzzleEntity];
-        if (!target) return false;
+        if (!target) continue;
         const rawPitch = Number(target["angles[0]"]) || 0;
         const wrappedPitch = ((rawPitch + 180) % 360 + 360) % 360 - 180;
         const angles = [
@@ -8687,7 +8700,7 @@ class ReplayPlayer {
       }
       if (entity.followEntity) {
         const target = this.state.entities[entity.followEntity];
-        if (!target) return false;
+        if (!target) continue;
         const nextOrigin = [
           Number(target["origin[0]"]) || 0,
           Number(target["origin[1]"]) || 0,
@@ -8741,27 +8754,25 @@ class ReplayPlayer {
         }
         entity.origin = nextOrigin;
       } else if (entity.velocity) {
-        const previous = [...entity.origin];
-        const next = [
-          entity.origin[0] + entity.velocity[0] * dt,
-          entity.origin[1] + entity.velocity[1] * dt,
-          entity.origin[2] + entity.velocity[2] * dt
-        ];
+        const origin = entity.origin;
+        const next = this.tempEntityNext;
+        next[0] = origin[0] + entity.velocity[0] * dt;
+        next[1] = origin[1] + entity.velocity[1] * dt;
+        next[2] = origin[2] + entity.velocity[2] * dt;
         if (entity.collideWorld) {
-          const contact = this.game.worldScene.traceLine(previous, next);
-          const collided = Math.hypot(
-            contact[0] - next[0],
-            contact[1] - next[1],
-            contact[2] - next[2]
-          ) > 0.01;
-          entity.origin = contact;
+          const collided = this.game.worldScene.traceLineInto(origin, next, this.tempEntityContact);
+          origin[0] = this.tempEntityContact[0];
+          origin[1] = this.tempEntityContact[1];
+          origin[2] = this.tempEntityContact[2];
           if (collided) {
             entity.velocity = [0, 0, 0];
             entity.gravity = 0;
             entity.angularVelocity = void 0;
           }
         } else {
-          entity.origin = next;
+          origin[0] = next[0];
+          origin[1] = next[1];
+          origin[2] = next[2];
         }
         if (entity.gravity) entity.velocity[2] -= entity.gravity * dt;
       }
@@ -8804,9 +8815,10 @@ class ReplayPlayer {
         const duration = Math.max(entity.expiresAt - entity.createdAt, 1e-3);
         entity.scale = entity.initialScale + (entity.targetScale - entity.initialScale) * Math.min(age / duration, 1);
       }
-      return true;
-    });
-    this.game.tempEntities = activeEntities.concat(followSegments);
+      entities[activeCount++] = entity;
+    }
+    entities.length = activeCount;
+    for (const segment of followSegments) entities.push(segment);
   }
   update(dt) {
     if (!this.replay || !this.isPlaying || this.isPaused) {
@@ -9504,6 +9516,7 @@ class WorldScene {
     };
     this.bsp = null;
     this.textures = [];
+    this.textureAnimations = [];
     this.sprites = {};
     this.lightmap = null;
     this.lightingCache = /* @__PURE__ */ new Map();
@@ -9555,6 +9568,13 @@ class WorldScene {
   }
   getOverviewGeometry() {
     return this.bsp;
+  }
+  animatedTextureIndex(textureIndex, entityFrame, time) {
+    const animation = this.textureAnimations[textureIndex];
+    if (!animation) return textureIndex;
+    const frames = Number(entityFrame) !== 0 && animation.alternate.length ? animation.alternate : animation.primary;
+    if (!frames.length) return textureIndex;
+    return frames[Math.floor(Math.max(0, time) * 10) % frames.length] ?? textureIndex;
   }
   cacheSet(cache2, key, value) {
     if (!cache2.has(key) && cache2.size >= 4096) {
@@ -9687,7 +9707,23 @@ class WorldScene {
     matrix[14] = origin[2] + (right[2] * frameCenterX + up[2] * frameCenterZ) * scale$1;
   }
   traceLine(start, end) {
-    return this.traceLineWithNormal(start, end).position;
+    const position2 = [0, 0, 0];
+    this.traceLineInto(start, end, position2);
+    return position2;
+  }
+  traceLineInto(start, end, out) {
+    const ox = Number(start[0]) || 0;
+    const oy = Number(start[1]) || 0;
+    const oz = Number(start[2]) || 0;
+    const dx = (Number(end[0]) || 0) - ox;
+    const dy = (Number(end[1]) || 0) - oy;
+    const dz = (Number(end[2]) || 0) - oz;
+    const hit = this.intersectWorldRay(ox, oy, oz, dx, dy, dz);
+    const t = hit ? Math.max(0, this.bvhHitT - 1e-3) : 1;
+    out[0] = ox + dx * t;
+    out[1] = oy + dy * t;
+    out[2] = oz + dz * t;
+    return hit;
   }
   traceLineWithNormal(start, end) {
     const ox = Number(start[0]) || 0;
@@ -10284,6 +10320,28 @@ class WorldScene {
   }
   loadTextures(bsp) {
     const gl = this.context.gl;
+    const animationGroups = /* @__PURE__ */ new Map();
+    for (let i = 0; i < bsp.textures.length; ++i) {
+      const match = /^\+([0-9A-J])(.+)$/i.exec(bsp.textures[i].name);
+      if (!match) continue;
+      const marker = match[1].toUpperCase();
+      const key = match[2].toLowerCase();
+      const group = animationGroups.get(key) || { primary: [], alternate: [] };
+      const primary = marker >= "0" && marker <= "9";
+      const frame = primary ? Number(marker) : marker.charCodeAt(0) - 65;
+      (primary ? group.primary : group.alternate)[frame] = i;
+      animationGroups.set(key, group);
+    }
+    const contiguousFrames = (frames) => {
+      let length2 = 0;
+      while (length2 < 10 && Number.isInteger(frames[length2])) length2++;
+      return frames.slice(0, length2);
+    };
+    this.textureAnimations = bsp.textures.map((texture) => {
+      const match = /^\+[0-9A-J](.+)$/i.exec(texture.name);
+      const group = match && animationGroups.get(match[1].toLowerCase());
+      return group ? { primary: contiguousFrames(group.primary), alternate: contiguousFrames(group.alternate) } : void 0;
+    });
     for (let i = 0; i < bsp.textures.length; ++i) {
       const glTexture = gl.createTexture();
       if (!glTexture) {
@@ -10406,7 +10464,7 @@ class WorldScene {
       handle: glLightmap
     };
   }
-  draw(camera, entities, lighting, deferTransparent = false) {
+  draw(camera, entities, lighting, deferTransparent = false, time = 0) {
     if (!this.bsp || !this.lightmap) {
       return;
     }
@@ -10456,18 +10514,18 @@ class WorldScene {
       }
     }
     shader.setOpacity(gl, 1);
-    this.renderWorldSpawn();
-    this.renderOpaqueEntities(camera, opaqueEntities);
+    this.renderWorldSpawn(time);
+    this.renderOpaqueEntities(camera, opaqueEntities, time);
     this.deferredTransparentEntities.length = 0;
     if (deferTransparent) {
       this.deferredTransparentEntities.push(...transparentEntities);
     } else if (transparentEntities.length) {
       gl.depthMask(false);
-      this.renderTransparentEntities(transparentEntities, camera);
+      this.renderTransparentEntities(transparentEntities, camera, time);
       gl.depthMask(true);
     }
   }
-  drawDeferredTransparentEntities(camera, lighting) {
+  drawDeferredTransparentEntities(camera, lighting, time = 0) {
     const entities = this.deferredTransparentEntities;
     if (!entities.length || !this.lightmap) return;
     const gl = this.context.gl;
@@ -10489,11 +10547,11 @@ class WorldScene {
     gl.activeTexture(gl.TEXTURE0);
     gl.enable(gl.DEPTH_TEST);
     gl.depthMask(false);
-    this.renderTransparentEntities(entities, camera);
+    this.renderTransparentEntities(entities, camera, time);
     gl.depthMask(true);
     entities.length = 0;
   }
-  renderWorldSpawn() {
+  renderWorldSpawn(time) {
     const model = this.sceneInfo.models[0];
     const gl = this.context.gl;
     identity(this.modelMatrix);
@@ -10503,7 +10561,7 @@ class WorldScene {
     this.shader.setRenderColor(gl, [255, 255, 255]);
     for (let j = 0; j < model.faces.length; ++j) {
       const face = model.faces[j];
-      const texture = this.textures[face.textureIndex];
+      const texture = this.textures[this.animatedTextureIndex(face.textureIndex, 0, time)];
       this.shader.setAlphaTest(gl, texture.name.startsWith("{"));
       gl.bindTexture(gl.TEXTURE_2D, texture.handle);
       gl.drawArrays(gl.TRIANGLES, face.offset / 7, face.length / 7);
@@ -10524,7 +10582,7 @@ class WorldScene {
     if (fromDemo) translate(matrix, matrix, model.origin);
     this.shader.setModelMatrix(this.context.gl, matrix);
   }
-  renderOpaqueEntities(camera, entities) {
+  renderOpaqueEntities(camera, entities, time) {
     const gl = this.context.gl;
     const shader = this.shader;
     const mmx = this.modelMatrix;
@@ -10542,7 +10600,7 @@ class WorldScene {
         this.setBrushTransform(entity, model);
         for (let j = 0; j < model.faces.length; ++j) {
           const face = model.faces[j];
-          const texture = this.textures[face.textureIndex];
+          const texture = this.textures[this.animatedTextureIndex(face.textureIndex, entity.frame, time)];
           shader.setAlphaTest(gl, texture.name.startsWith("{"));
           gl.bindTexture(gl.TEXTURE_2D, texture.handle);
           gl.drawArrays(gl.TRIANGLES, face.offset / 7, face.length / 7);
@@ -10620,7 +10678,7 @@ class WorldScene {
       }
     }
   }
-  renderTransparentEntities(entities, camera) {
+  renderTransparentEntities(entities, camera, time) {
     const gl = this.context.gl;
     const shader = this.shader;
     const mmx = this.modelMatrix;
@@ -10653,7 +10711,7 @@ class WorldScene {
             shader.setOpacity(gl, 1);
             for (let j = 0; j < model.faces.length; ++j) {
               const face = model.faces[j];
-              gl.bindTexture(gl.TEXTURE_2D, this.textures[face.textureIndex].handle);
+              gl.bindTexture(gl.TEXTURE_2D, this.textures[this.animatedTextureIndex(face.textureIndex, entity.frame, time)].handle);
               gl.drawArrays(gl.TRIANGLES, face.offset / 7, face.length / 7);
             }
             break;
@@ -10662,7 +10720,7 @@ class WorldScene {
             shader.setOpacity(gl, (entity.renderamt ?? 255) / 255);
             for (let j = 0; j < model.faces.length; ++j) {
               const face = model.faces[j];
-              gl.bindTexture(gl.TEXTURE_2D, this.textures[face.textureIndex].handle);
+              gl.bindTexture(gl.TEXTURE_2D, this.textures[this.animatedTextureIndex(face.textureIndex, entity.frame, time)].handle);
               gl.drawArrays(gl.TRIANGLES, face.offset / 7, face.length / 7);
             }
             break;
@@ -10671,7 +10729,7 @@ class WorldScene {
             shader.setOpacity(gl, (entity.renderamt ?? 255) / 255);
             for (let j = 0; j < model.faces.length; ++j) {
               const face = model.faces[j];
-              gl.bindTexture(gl.TEXTURE_2D, this.textures[face.textureIndex].handle);
+              gl.bindTexture(gl.TEXTURE_2D, this.textures[this.animatedTextureIndex(face.textureIndex, entity.frame, time)].handle);
               gl.drawArrays(gl.TRIANGLES, face.offset / 7, face.length / 7);
             }
             break;
@@ -10681,7 +10739,7 @@ class WorldScene {
             shader.setOpacity(gl, (entity.renderamt ?? 255) / 255);
             for (let j = 0; j < model.faces.length; ++j) {
               const face = model.faces[j];
-              gl.bindTexture(gl.TEXTURE_2D, this.textures[face.textureIndex].handle);
+              gl.bindTexture(gl.TEXTURE_2D, this.textures[this.animatedTextureIndex(face.textureIndex, entity.frame, time)].handle);
               gl.drawArrays(gl.TRIANGLES, face.offset / 7, face.length / 7);
             }
             shader.setAlphaTest(gl, false);
@@ -10691,7 +10749,7 @@ class WorldScene {
             shader.setOpacity(gl, (entity.renderamt ?? 255) / 255);
             for (let j = 0; j < model.faces.length; ++j) {
               const face = model.faces[j];
-              gl.bindTexture(gl.TEXTURE_2D, this.textures[face.textureIndex].handle);
+              gl.bindTexture(gl.TEXTURE_2D, this.textures[this.animatedTextureIndex(face.textureIndex, entity.frame, time)].handle);
               gl.drawArrays(gl.TRIANGLES, face.offset / 7, face.length / 7);
             }
             break;
@@ -10701,7 +10759,7 @@ class WorldScene {
             shader.setOpacity(gl, (entity.renderamt ?? 255) / 255);
             for (let j = 0; j < model.faces.length; ++j) {
               const face = model.faces[j];
-              gl.bindTexture(gl.TEXTURE_2D, this.textures[face.textureIndex].handle);
+              gl.bindTexture(gl.TEXTURE_2D, this.textures[this.animatedTextureIndex(face.textureIndex, entity.frame, time)].handle);
               gl.drawArrays(gl.TRIANGLES, face.offset / 7, face.length / 7);
             }
             gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
@@ -12248,7 +12306,7 @@ class Game {
       for (const entity of dynamicEntities) worldEntities.push(entity);
       this.renderPhase = "world";
       stageStarted = performance.now();
-      this.worldScene.draw(this.camera, worldEntities, this.lighting.values, true);
+      this.worldScene.draw(this.camera, worldEntities, this.lighting.values, true, this.player.currentTime);
       worldMs = performance.now() - stageStarted;
       const wallhack = this.showReplayOpponents && this.mode === 1;
       const observed = wallhack ? this.player.getViewEntity() : 0;
@@ -12277,7 +12335,7 @@ class Game {
         this.lighting.values,
         this.sampleLightingForStudio
       );
-      this.worldScene.drawDeferredTransparentEntities(this.camera, this.lighting.values);
+      this.worldScene.drawDeferredTransparentEntities(this.camera, this.lighting.values, this.player.currentTime);
       if (opponents.length) {
         const gl = this.context.gl;
         gl.depthMask(true);
@@ -29896,7 +29954,7 @@ function generateOverview(map) {
   if (!cache.has(map)) cache.set(map, drawGeometry(map));
   return cache.get(map) || null;
 }
-var _tmpl$$2 = /* @__PURE__ */ template(`<div class=hlv-overview-zoom aria-label="Масштаб overview"><button type=button aria-label=Отдалить>−</button><button type=button class=value aria-label="Сбросить масштаб">×</button><button type=button aria-label=Приблизить>+`), _tmpl$2$2 = /* @__PURE__ */ template(`<button type=button class=hlv-overview-weapon-legend title="Показать или скрыть точки появления предметов"><img alt><span>Предметы / <!> точек</span><small>респавн 20 с`), _tmpl$3$2 = /* @__PURE__ */ template(`<div class=hlv-overview-message>Загрузка overview…`), _tmpl$4$2 = /* @__PURE__ */ template(`<div class=hlv-overview-message>Для карты <!> нет overview.`), _tmpl$5$2 = /* @__PURE__ */ template(`<aside class=hlv-overview-events aria-label="Убийства в матче"><h3>Убийства · `), _tmpl$6$2 = /* @__PURE__ */ template(`<div class=hlv-overview-layout><aside class=hlv-overview-players><h3>Игроки</h3></aside><div class=hlv-overview-map><canvas>`), _tmpl$7$2 = /* @__PURE__ */ template(`<button type=button><i></i><span></span><small>`), _tmpl$8$2 = /* @__PURE__ */ template(`<p>Событий пока нет.`), _tmpl$9$2 = /* @__PURE__ */ template(`<img loading=lazy>`, true, false, false), _tmpl$0$2 = /* @__PURE__ */ template(`<button type=button><span class=hlv-overview-kill-row><b></b><em></em></span><small> - `), _tmpl$1$2 = /* @__PURE__ */ template(`<i class=hlv-overview-kill-unknown>?`);
+var _tmpl$$2 = /* @__PURE__ */ template(`<div class=hlv-overview-zoom aria-label="Масштаб overview"><button type=button aria-label=Отдалить>−</button><button type=button class=value aria-label="Сбросить масштаб">×</button><button type=button aria-label=Приблизить>+`), _tmpl$2$2 = /* @__PURE__ */ template(`<button type=button class=hlv-overview-weapon-legend title="Показать или скрыть точки появления предметов"><img alt><span>Предметы / <!> точек</span><small>респавн 20 с`), _tmpl$3$2 = /* @__PURE__ */ template(`<div class=hlv-overview-message>Загрузка overview…`), _tmpl$4$2 = /* @__PURE__ */ template(`<div class=hlv-overview-message>Для карты <!> нет overview.`), _tmpl$5$2 = /* @__PURE__ */ template(`<aside class=hlv-overview-events aria-label="Убийства в матче"><h3>Убийства · `), _tmpl$6$2 = /* @__PURE__ */ template(`<div class=hlv-overview-layout><aside class=hlv-overview-players><h3>Игроки</h3></aside><div class=hlv-overview-map><canvas aria-hidden=true style=pointer-events:none></canvas><canvas>`), _tmpl$7$2 = /* @__PURE__ */ template(`<button type=button><i></i><span></span><small>`), _tmpl$8$2 = /* @__PURE__ */ template(`<p>Событий пока нет.`), _tmpl$9$2 = /* @__PURE__ */ template(`<img loading=lazy>`, true, false, false), _tmpl$0$2 = /* @__PURE__ */ template(`<button type=button><span class=hlv-overview-kill-row><b></b><em></em></span><small> - `), _tmpl$1$2 = /* @__PURE__ */ template(`<i class=hlv-overview-kill-unknown>?`);
 const WEAPON_RESPAWN_SECONDS = 20;
 const WEAPON_DEFINITIONS = {
   weapon_357: {
@@ -30073,10 +30131,14 @@ const killWeaponIcon = (weapon, uiPath) => {
 };
 function MatchOverview(props) {
   let canvas;
+  let baseCanvas;
   let currentMapName = "";
   let overview = null;
   let loadingOverview = false;
   let lastTime = -1;
+  let lastOverlayTimestamp = 0;
+  let lastBackgroundTime = Number.NEGATIVE_INFINITY;
+  let backgroundDirty = true;
   let lastPlayersSignature = "";
   let panX = 0;
   let panY = 0;
@@ -30084,6 +30146,7 @@ function MatchOverview(props) {
   let dragClientX = 0;
   let dragClientY = 0;
   let drawFrame = 0;
+  let overlayAnimationFrame = 0;
   let refreshTimer;
   let overviewVisible = true;
   let overviewObserver;
@@ -30091,6 +30154,7 @@ function MatchOverview(props) {
   const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   const weaponImages = /* @__PURE__ */ new Map();
   let weaponSpawns = [];
+  let weaponModelNames = /* @__PURE__ */ new Map();
   let lastWeaponSignature = "";
   const [mapState, setMapState] = createSignal("loading");
   const [players, setPlayers] = createSignal([]);
@@ -30110,12 +30174,12 @@ function MatchOverview(props) {
     }
     return indices;
   });
+  const participantOrder = createMemo(() => [...participantIndices()].sort((a, b) => a - b));
   const colorForPlayer = (index) => {
     const team = Number(props.game.player.state.scores[index]?.team) || 0;
     if (team === 1) return "#2f8dff";
     if (team === 2) return "#ef3f4f";
-    const orderedParticipants = [...participantIndices()].sort((a, b) => a - b);
-    return orderedParticipants.indexOf(index) % 2 === 0 ? "#2f8dff" : "#ef3f4f";
+    return participantOrder().indexOf(index) % 2 === 0 ? "#2f8dff" : "#ef3f4f";
   };
   const worldToPixel = (worldX, worldY) => {
     if (!overview) return [0, 0];
@@ -30156,13 +30220,19 @@ function MatchOverview(props) {
       clampPan(zoom);
     }
     setViewZoom(zoom);
+    backgroundDirty = true;
+    scheduleDraw();
   };
   const resetView = () => {
     panX = 0;
     panY = 0;
     setViewZoom(1);
+    backgroundDirty = true;
+    scheduleDraw();
   };
   const setupWeaponSpawns = () => {
+    const resources = props.game.player.replay?.maps[props.game.player.currentMap]?.resources?.models || [];
+    weaponModelNames = new Map(resources.map((resource) => [Number(resource.index), normalizeResourceName(String(resource.name || ""))]));
     weaponSpawns = props.game.entities.flatMap((entity, index) => {
       const definition = WEAPON_DEFINITIONS[String(entity?.classname || "").toLowerCase()];
       const origin = entity?.origin;
@@ -30187,6 +30257,7 @@ function MatchOverview(props) {
     const mapName = normalizeMapName(props.game.mapName || "");
     if (!mapName || mapName === currentMapName || loadingOverview) return;
     currentMapName = mapName;
+    backgroundDirty = true;
     overview = null;
     markerAngles.clear();
     setupWeaponSpawns();
@@ -30208,6 +30279,8 @@ function MatchOverview(props) {
       };
       canvas.width = overview.width;
       canvas.height = overview.height;
+      baseCanvas.width = overview.width;
+      baseCanvas.height = overview.height;
       setMapState("ready");
     } catch {
       const map = props.game.worldScene.getOverviewGeometry();
@@ -30219,20 +30292,26 @@ function MatchOverview(props) {
         };
         canvas.width = overview.width;
         canvas.height = overview.height;
+        baseCanvas.width = overview.width;
+        baseCanvas.height = overview.height;
         setMapState("ready");
       } else setMapState("missing");
     } finally {
       loadingOverview = false;
+      if (overview) {
+        scheduleDraw();
+        startOverlayAnimation();
+      }
     }
   };
-  const drawMarker = (context, playerIndex, x, y, color, name, yaw, observed, worldX, worldY) => {
+  const drawMarker = (context, playerIndex, x, y, color, name, yaw, observed, worldX, worldY, rotationBlend) => {
     const unit = canvasUnitScale();
     const [directionX, directionY] = worldToPixel(worldX + Math.cos(yaw * Math.PI / 180) * 64, worldY + Math.sin(yaw * Math.PI / 180) * 64);
     const direction = applyView(directionX, directionY);
     const targetAngle = Math.atan2(direction[1] - y, direction[0] - x);
     const previousAngle = markerAngles.get(playerIndex) ?? targetAngle;
     const angleDelta = Math.atan2(Math.sin(targetAngle - previousAngle), Math.cos(targetAngle - previousAngle));
-    const angle = reduceMotion ? targetAngle : previousAngle + angleDelta * 0.34;
+    const angle = reduceMotion ? targetAngle : previousAngle + angleDelta * rotationBlend;
     markerAngles.set(playerIndex, angle);
     context.save();
     context.translate(x, y);
@@ -30272,11 +30351,9 @@ function MatchOverview(props) {
     });
   };
   const drawWeaponSpawns = (context, time, resetCountdowns) => {
-    const resources = props.game.player.replay?.maps[props.game.player.currentMap]?.resources?.models || [];
-    const modelNames = new Map(resources.map((resource) => [Number(resource.index), normalizeResourceName(String(resource.name || ""))]));
     let availableCount = 0;
     for (const spawn of weaponSpawns) {
-      const available = isWeaponAvailable(spawn, modelNames);
+      const available = isWeaponAvailable(spawn, weaponModelNames);
       if (resetCountdowns) {
         spawn.respawnAt = null;
       } else if (spawn.available === true && !available) {
@@ -30323,14 +30400,10 @@ function MatchOverview(props) {
       });
     }
   };
-  const draw = () => {
-    if (!overview || mapState() !== "ready") return;
-    const context = canvas.getContext("2d");
+  const drawBackground = (time, resetCountdowns) => {
+    if (!overview) return;
+    const context = baseCanvas.getContext("2d");
     if (!context) return;
-    const time = props.game.player.currentTime;
-    const timeDiscontinuity = lastTime < 0 || time < lastTime || time - lastTime > 1;
-    if (lastTime >= 0 && timeDiscontinuity) markerAngles.clear();
-    lastTime = time;
     context.clearRect(0, 0, overview.width, overview.height);
     context.fillStyle = "#111417";
     context.fillRect(0, 0, overview.width, overview.height);
@@ -30342,37 +30415,50 @@ function MatchOverview(props) {
     context.filter = "grayscale(85%) brightness(68%) contrast(118%)";
     context.drawImage(overview.image, 0, 0);
     context.restore();
-    drawWeaponSpawns(context, time, timeDiscontinuity);
+    drawWeaponSpawns(context, time, resetCountdowns);
+    lastBackgroundTime = time;
+    backgroundDirty = false;
+  };
+  const draw = () => {
+    if (!overview || mapState() !== "ready") return;
+    const context = canvas.getContext("2d");
+    if (!context) return;
+    const time = props.game.player.currentTime;
+    const timestamp = performance.now() / 1e3;
+    const frameDelta = lastOverlayTimestamp > 0 ? Math.min(0.1, Math.max(0, timestamp - lastOverlayTimestamp)) : 1 / 60;
+    const rotationBlend = 1 - Math.exp(-frameDelta * 11);
+    lastOverlayTimestamp = timestamp;
+    const timeDiscontinuity = lastTime < 0 || time < lastTime || time - lastTime > 1;
+    if (lastTime >= 0 && timeDiscontinuity) markerAngles.clear();
+    lastTime = time;
+    if (backgroundDirty || timeDiscontinuity || time < lastBackgroundTime || time - lastBackgroundTime >= 0.25) drawBackground(time, timeDiscontinuity);
+    context.clearRect(0, 0, overview.width, overview.height);
     const replayInfos = props.game.player.replay?.playerInfos || {};
     const liveInfos = props.game.player.state.players || {};
-    const infos = Object.fromEntries([.../* @__PURE__ */ new Set([...Object.keys(replayInfos), ...Object.keys(liveInfos)])].map((index) => [index, {
-      ...replayInfos[index] || {},
-      ...liveInfos[Number(index)] || {},
-      spectator: Boolean(replayInfos[index]?.spectator || liveInfos[Number(index)]?.spectator)
-    }]));
-    const nextPlayers = [];
-    for (const [rawIndex, info] of Object.entries(infos)) {
-      const index = Number(rawIndex);
-      if (index <= 0 || index > 32 || info?.spectator || participantIndices().size > 0 && !participantIndices().has(index)) continue;
+    const participants = participantIndices();
+    const hasParticipants = participants.size > 0;
+    let playersSignature = "";
+    for (let index = 1; index <= 32; ++index) {
+      if (hasParticipants && !participants.has(index)) continue;
+      const replayInfo = replayInfos[index];
+      const liveInfo = liveInfos[index];
+      if (!replayInfo && !liveInfo || replayInfo?.spectator || liveInfo?.spectator) continue;
       const entity = props.game.player.state.entities[index];
-      const worldX = Number(entity?.["origin[0]"]);
-      const worldY = Number(entity?.["origin[1]"]);
+      const presentation = props.game.presentation.entities.get(index);
+      const worldOrigin = presentation?.origin;
+      const presentationAge = presentation?.sampleTimeMs && props.game.player.isPlaying && !props.game.player.isPaused ? Math.min(0.15, Math.max(0, (performance.now() - presentation.sampleTimeMs) / 1e3)) * Math.max(0, props.game.player.speed) : 0;
+      const worldX = Number(worldOrigin?.[0] ?? entity?.["origin[0]"]) + (Number(entity?.["velocity[0]"]) || 0) * presentationAge;
+      const worldY = Number(worldOrigin?.[1] ?? entity?.["origin[1]"]) + (Number(entity?.["velocity[1]"]) || 0) * presentationAge;
       const active = Boolean(entity?.modelindex) && Number.isFinite(worldX) && Number.isFinite(worldY);
       const color = colorForPlayer(index);
       const observed = props.game.player.observedPlayerIndex === index;
-      const name = String(info?.name || `Player ${index}`).replace(/\^./g, "");
-      nextPlayers.push({
-        index,
-        name,
-        color,
-        active,
-        observed
-      });
+      const name = String(liveInfo?.name || replayInfo?.name || `Player ${index}`).replace(/\^./g, "");
+      playersSignature += `${index}:${name}:${active}:${observed}:${color}|`;
       if (!active || hiddenPlayers()[index]) continue;
       const [baseX, baseY] = worldToPixel(worldX, worldY);
       const [x, y] = applyView(baseX, baseY);
       if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
-      drawMarker(context, index, x, y, color, name, Number(entity?.["angles[1]"]) || 0, observed, worldX, worldY);
+      drawMarker(context, index, x, y, color, name, Number(presentation?.angles?.[1] ?? entity?.["angles[1]"]) || 0, observed, worldX, worldY, rotationBlend);
     }
     for (const kill of props.kills) {
       if (Math.abs(time - kill.time) > 2.5 || !kill.victimPosition) continue;
@@ -30397,9 +30483,24 @@ function MatchOverview(props) {
       context.lineTo(victimX - 8, victimY + 8);
       context.stroke();
     }
-    const playersSignature = nextPlayers.map((player) => `${player.index}:${player.name}:${player.active}:${player.observed}:${player.color}`).join("|");
     if (playersSignature !== lastPlayersSignature) {
       lastPlayersSignature = playersSignature;
+      const nextPlayers = [];
+      for (let index = 1; index <= 32; ++index) {
+        if (hasParticipants && !participants.has(index)) continue;
+        const replayInfo = replayInfos[index];
+        const liveInfo = liveInfos[index];
+        if (!replayInfo && !liveInfo || replayInfo?.spectator || liveInfo?.spectator) continue;
+        const entity = props.game.player.state.entities[index];
+        const origin = props.game.presentation.entities.get(index)?.origin;
+        nextPlayers.push({
+          index,
+          name: String(liveInfo?.name || replayInfo?.name || `Player ${index}`).replace(/\^./g, ""),
+          color: colorForPlayer(index),
+          active: Boolean(entity?.modelindex) && Number.isFinite(Number(origin?.[0] ?? entity?.["origin[0]"])) && Number.isFinite(Number(origin?.[1] ?? entity?.["origin[1]"])),
+          observed: props.game.player.observedPlayerIndex === index
+        });
+      }
       setPlayers(nextPlayers);
     }
   };
@@ -30411,11 +30512,24 @@ function MatchOverview(props) {
       draw();
     });
   };
+  const stopOverlayAnimation = () => {
+    if (overlayAnimationFrame) window.cancelAnimationFrame(overlayAnimationFrame);
+    overlayAnimationFrame = 0;
+  };
+  const startOverlayAnimation = () => {
+    if (overlayAnimationFrame || document.hidden || !document.hasFocus() || !overviewVisible || !overview || mapState() !== "ready" || !props.game.player.isPlaying || props.game.player.isPaused) return;
+    overlayAnimationFrame = window.requestAnimationFrame(() => {
+      overlayAnimationFrame = 0;
+      draw();
+      startOverlayAnimation();
+    });
+  };
   const togglePlayer = (index) => {
     setHiddenPlayers((hidden) => ({
       ...hidden,
       [index]: !hidden[index]
     }));
+    scheduleDraw();
   };
   const seekToKill = (kill) => {
     if (props.game.player.replay?.isHltv) props.game.player.setObservedPlayer(kill.killerIndex);
@@ -30443,6 +30557,7 @@ function MatchOverview(props) {
     dragClientX = event.clientX;
     dragClientY = event.clientY;
     clampPan();
+    backgroundDirty = true;
     scheduleDraw();
   };
   const handlePointerUp = (event) => {
@@ -30465,16 +30580,36 @@ function MatchOverview(props) {
         refreshTimer = window.setInterval(() => {
           if (document.hidden || !document.hasFocus() || !overviewVisible) return;
           void ensureOverview();
-          if (!dragging()) draw();
-        }, 50);
+          if (!dragging() && overview && mapState() === "ready") {
+            const time = props.game.player.currentTime;
+            if (backgroundDirty || time < lastBackgroundTime || time - lastBackgroundTime >= 0.25) drawBackground(time, time < lastBackgroundTime);
+          }
+        }, 250);
         scheduleDraw();
+        startOverlayAnimation();
       } else if (!shouldRun && refreshTimer) {
         window.clearInterval(refreshTimer);
         refreshTimer = void 0;
+        stopOverlayAnimation();
         if (drawFrame) window.cancelAnimationFrame(drawFrame);
         drawFrame = 0;
       }
     };
+    const offPlay = props.game.player.events.on("play", startOverlayAnimation);
+    const offPause = props.game.player.events.on("pause", () => {
+      stopOverlayAnimation();
+      scheduleDraw();
+    });
+    const offStop = props.game.player.events.on("stop", () => {
+      stopOverlayAnimation();
+      backgroundDirty = true;
+      scheduleDraw();
+    });
+    const offSeek = props.game.player.events.on("seek", () => {
+      backgroundDirty = true;
+      markerAngles.clear();
+      scheduleDraw();
+    });
     if (typeof IntersectionObserver !== "undefined") {
       overviewObserver = new IntersectionObserver((entries) => {
         overviewVisible = Boolean(entries[entries.length - 1]?.isIntersecting);
@@ -30490,72 +30625,83 @@ function MatchOverview(props) {
       document.removeEventListener("visibilitychange", updateTimer);
       window.removeEventListener("focus", updateTimer);
       window.removeEventListener("blur", updateTimer);
+      offPlay();
+      offPause();
+      offStop();
+      offSeek();
       overviewObserver?.disconnect();
       if (refreshTimer) window.clearInterval(refreshTimer);
       if (drawFrame) window.cancelAnimationFrame(drawFrame);
+      stopOverlayAnimation();
     });
   });
   return (() => {
     var _el$ = _tmpl$6$2(), _el$2 = _el$.firstChild;
     _el$2.firstChild;
-    var _el$4 = _el$2.nextSibling, _el$5 = _el$4.firstChild;
+    var _el$4 = _el$2.nextSibling, _el$5 = _el$4.firstChild, _el$6 = _el$5.nextSibling;
     insert(_el$2, createComponent(For, {
       get each() {
         return players();
       },
       children: (player) => (() => {
-        var _el$23 = _tmpl$7$2(), _el$24 = _el$23.firstChild, _el$25 = _el$24.nextSibling, _el$26 = _el$25.nextSibling;
-        _el$23.$$click = () => togglePlayer(player.index);
-        insert(_el$25, () => player.name);
-        insert(_el$26, () => player.active ? "●" : "○");
+        var _el$24 = _tmpl$7$2(), _el$25 = _el$24.firstChild, _el$26 = _el$25.nextSibling, _el$27 = _el$26.nextSibling;
+        _el$24.$$click = () => togglePlayer(player.index);
+        insert(_el$26, () => player.name);
+        insert(_el$27, () => player.active ? "●" : "○");
         createRenderEffect((_p$) => {
           var _v$6 = !!hiddenPlayers()[player.index], _v$7 = !!player.observed, _v$8 = player.color;
-          _v$6 !== _p$.e && _el$23.classList.toggle("hidden", _p$.e = _v$6);
-          _v$7 !== _p$.t && _el$23.classList.toggle("observed", _p$.t = _v$7);
-          _v$8 !== _p$.a && setStyleProperty(_el$24, "background", _p$.a = _v$8);
+          _v$6 !== _p$.e && _el$24.classList.toggle("hidden", _p$.e = _v$6);
+          _v$7 !== _p$.t && _el$24.classList.toggle("observed", _p$.t = _v$7);
+          _v$8 !== _p$.a && setStyleProperty(_el$25, "background", _p$.a = _v$8);
           return _p$;
         }, {
           e: void 0,
           t: void 0,
           a: void 0
         });
-        return _el$23;
+        return _el$24;
       })()
     }), null);
     _el$4.addEventListener("wheel", handleWheel);
-    _el$5.addEventListener("pointercancel", handlePointerUp);
-    _el$5.$$pointerup = handlePointerUp;
-    _el$5.$$pointermove = handlePointerMove;
-    _el$5.$$pointerdown = handlePointerDown;
-    var _ref$ = canvas;
-    typeof _ref$ === "function" ? use(_ref$, _el$5) : canvas = _el$5;
+    var _ref$ = baseCanvas;
+    typeof _ref$ === "function" ? use(_ref$, _el$5) : baseCanvas = _el$5;
+    _el$6.addEventListener("pointercancel", handlePointerUp);
+    _el$6.$$pointerup = handlePointerUp;
+    _el$6.$$pointermove = handlePointerMove;
+    _el$6.$$pointerdown = handlePointerDown;
+    var _ref$2 = canvas;
+    typeof _ref$2 === "function" ? use(_ref$2, _el$6) : canvas = _el$6;
     insert(_el$4, createComponent(Show, {
       get when() {
         return mapState() === "ready";
       },
       get children() {
         return [(() => {
-          var _el$6 = _tmpl$$2(), _el$7 = _el$6.firstChild, _el$8 = _el$7.nextSibling, _el$9 = _el$8.firstChild, _el$0 = _el$8.nextSibling;
-          _el$7.$$click = () => changeZoom(viewZoom() - 0.25);
-          _el$8.$$click = resetView;
-          insert(_el$8, () => viewZoom().toFixed(2).replace(/\.00$/, ""), _el$9);
-          _el$0.$$click = () => changeZoom(viewZoom() + 0.25);
-          return _el$6;
+          var _el$7 = _tmpl$$2(), _el$8 = _el$7.firstChild, _el$9 = _el$8.nextSibling, _el$0 = _el$9.firstChild, _el$1 = _el$9.nextSibling;
+          _el$8.$$click = () => changeZoom(viewZoom() - 0.25);
+          _el$9.$$click = resetView;
+          insert(_el$9, () => viewZoom().toFixed(2).replace(/\.00$/, ""), _el$0);
+          _el$1.$$click = () => changeZoom(viewZoom() + 0.25);
+          return _el$7;
         })(), (() => {
-          var _el$1 = _tmpl$2$2(), _el$10 = _el$1.firstChild, _el$11 = _el$10.nextSibling, _el$12 = _el$11.firstChild, _el$14 = _el$12.nextSibling;
-          _el$14.nextSibling;
-          _el$1.$$click = () => setShowWeapons((visible) => !visible);
-          insert(_el$11, () => weaponStatus().total, _el$14);
+          var _el$10 = _tmpl$2$2(), _el$11 = _el$10.firstChild, _el$12 = _el$11.nextSibling, _el$13 = _el$12.firstChild, _el$15 = _el$13.nextSibling;
+          _el$15.nextSibling;
+          _el$10.$$click = () => {
+            setShowWeapons((visible) => !visible);
+            backgroundDirty = true;
+            scheduleDraw();
+          };
+          insert(_el$12, () => weaponStatus().total, _el$15);
           createRenderEffect((_p$) => {
             var _v$ = !showWeapons(), _v$2 = `${props.game.config.getUiPath()}/img/overview/agcum_lj.png`;
-            _v$ !== _p$.e && _el$1.classList.toggle("disabled", _p$.e = _v$);
-            _v$2 !== _p$.t && setAttribute(_el$10, "src", _p$.t = _v$2);
+            _v$ !== _p$.e && _el$10.classList.toggle("disabled", _p$.e = _v$);
+            _v$2 !== _p$.t && setAttribute(_el$11, "src", _p$.t = _v$2);
             return _p$;
           }, {
             e: void 0,
             t: void 0
           });
-          return _el$1;
+          return _el$10;
         })()];
       }
     }), null);
@@ -30572,10 +30718,10 @@ function MatchOverview(props) {
         return mapState() === "missing";
       },
       get children() {
-        var _el$16 = _tmpl$4$2(), _el$17 = _el$16.firstChild, _el$19 = _el$17.nextSibling;
-        _el$19.nextSibling;
-        insert(_el$16, () => normalizeMapName(props.game.mapName), _el$19);
-        return _el$16;
+        var _el$17 = _tmpl$4$2(), _el$18 = _el$17.firstChild, _el$20 = _el$18.nextSibling;
+        _el$20.nextSibling;
+        insert(_el$17, () => normalizeMapName(props.game.mapName), _el$20);
+        return _el$17;
       }
     }), null);
     insert(_el$, createComponent(Show, {
@@ -30583,10 +30729,10 @@ function MatchOverview(props) {
         return !props.compact;
       },
       get children() {
-        var _el$20 = _tmpl$5$2(), _el$21 = _el$20.firstChild;
-        _el$21.firstChild;
-        insert(_el$21, () => props.kills.length, null);
-        insert(_el$20, createComponent(Show, {
+        var _el$21 = _tmpl$5$2(), _el$22 = _el$21.firstChild;
+        _el$22.firstChild;
+        insert(_el$22, () => props.kills.length, null);
+        insert(_el$21, createComponent(Show, {
           get when() {
             return props.kills.length;
           },
@@ -30601,40 +30747,40 @@ function MatchOverview(props) {
               children: (kill) => {
                 const icon = killWeaponIcon(kill.weapon, props.game.config.getUiPath());
                 return (() => {
-                  var _el$28 = _tmpl$0$2(), _el$29 = _el$28.firstChild, _el$30 = _el$29.firstChild, _el$32 = _el$30.nextSibling, _el$33 = _el$29.nextSibling, _el$34 = _el$33.firstChild;
-                  _el$28.$$click = () => seekToKill(kill);
-                  insert(_el$30, () => kill.killer);
-                  insert(_el$29, createComponent(Show, {
+                  var _el$29 = _tmpl$0$2(), _el$30 = _el$29.firstChild, _el$31 = _el$30.firstChild, _el$33 = _el$31.nextSibling, _el$34 = _el$30.nextSibling, _el$35 = _el$34.firstChild;
+                  _el$29.$$click = () => seekToKill(kill);
+                  insert(_el$31, () => kill.killer);
+                  insert(_el$30, createComponent(Show, {
                     when: icon,
                     get fallback() {
                       return _tmpl$1$2();
                     },
                     get children() {
-                      var _el$31 = _tmpl$9$2();
-                      setAttribute(_el$31, "src", icon);
+                      var _el$32 = _tmpl$9$2();
+                      setAttribute(_el$32, "src", icon);
                       createRenderEffect((_p$) => {
                         var _v$9 = kill.weapon, _v$0 = kill.weapon;
-                        _v$9 !== _p$.e && setAttribute(_el$31, "alt", _p$.e = _v$9);
-                        _v$0 !== _p$.t && setAttribute(_el$31, "title", _p$.t = _v$0);
+                        _v$9 !== _p$.e && setAttribute(_el$32, "alt", _p$.e = _v$9);
+                        _v$0 !== _p$.t && setAttribute(_el$32, "title", _p$.t = _v$0);
                         return _p$;
                       }, {
                         e: void 0,
                         t: void 0
                       });
-                      return _el$31;
+                      return _el$32;
                     }
-                  }), _el$32);
-                  insert(_el$32, () => kill.victim);
-                  insert(_el$33, () => formatTime$1(kill.time), _el$34);
-                  insert(_el$33, () => kill.weapon, null);
-                  createRenderEffect(() => setAttribute(_el$28, "data-event-time", kill.time));
-                  return _el$28;
+                  }), _el$33);
+                  insert(_el$33, () => kill.victim);
+                  insert(_el$34, () => formatTime$1(kill.time), _el$35);
+                  insert(_el$34, () => kill.weapon, null);
+                  createRenderEffect(() => setAttribute(_el$29, "data-event-time", kill.time));
+                  return _el$29;
                 })();
               }
             });
           }
         }), null);
-        return _el$20;
+        return _el$21;
       }
     }), null);
     createRenderEffect((_p$) => {
@@ -31087,7 +31233,7 @@ function MatchAnalysis(props) {
   })();
 }
 delegateEvents(["click"]);
-const PLAYER_BUILD_VERSION = "1.0.20";
+const PLAYER_BUILD_VERSION = "1.0.21";
 var _tmpl$ = /* @__PURE__ */ template(`<label class=hlv-open-demo><span>Открыть DEM</span><input type=file accept=.dem,application/octet-stream>`), _tmpl$2 = /* @__PURE__ */ template(`<label class=hlv-spectator-picker><span>Наблюдать за</span><select>`), _tmpl$3 = /* @__PURE__ */ template(`<div class=hlv-admin-stats aria-label="Technical diagnostics"><div>Browser: </div><div>GPU: </div><div>Canvas: <!> · tab </div><div>Rendered FPS <!> avg · <!> 12s low · <!> min · RAF gaps &gt;33ms: </div><svg class=hlv-fps-graph viewBox="0 0 320 72"role=img aria-label="FPS history over the last 12 seconds"preserveAspectRatio=none><line class=hlv-fps-target x1=0 y1=16 x2=320 y2=16></line><polyline class=hlv-fps-line></polyline></svg><div>Latest frame <!> ms</div><div></div><div>Map: <!> · scale </div><div>World caches: </div><div>Light grid: </div><div>Asset load errors: `), _tmpl$4 = /* @__PURE__ */ template(`<span class=hlv-zoom-crosshair aria-hidden=true style=top:50%>`), _tmpl$5 = /* @__PURE__ */ template(`<button type=button aria-label="Увеличить миникарту / Expand minimap">`), _tmpl$6 = /* @__PURE__ */ template(`<div class=hlv-minimap><div class=hlv-minimap-toolbar><button type=button>MAP `), _tmpl$7 = /* @__PURE__ */ template(`<div class=hlv-hud-health><svg aria-label=HP viewBox="0 0 24 24"><path fill=currentColor d="M9 2h6v7h7v6h-7v7H9v-7H2V9h7z"></path></svg><span>`), _tmpl$8 = /* @__PURE__ */ template(`<div class=hlv-hud-armor><svg aria-label=Armor viewBox="0 0 24 24"><path fill=currentColor d="M12 1 3 5v6c0 6 4 10 9 12 5-2 9-6 9-12V5z"></path></svg><span>`), _tmpl$9 = /* @__PURE__ */ template(`<img alt>`), _tmpl$0 = /* @__PURE__ */ template(`<span>`), _tmpl$1 = /* @__PURE__ */ template(`<i>|`), _tmpl$10 = /* @__PURE__ */ template(`<span class=hlv-hud-secondary-ammo><img alt><span>`), _tmpl$11 = /* @__PURE__ */ template(`<div class=hlv-hud-ammo>`), _tmpl$12 = /* @__PURE__ */ template(`<div class=hlv-game-hud aria-label="Game HUD"><div class=hlv-chat aria-label=Chat></div><div class=hlv-vital-row>`), _tmpl$13 = /* @__PURE__ */ template(`<div class=hlv-killfeed aria-label="Kill feed">`), _tmpl$14 = /* @__PURE__ */ template(`<div class=hlv-match-state aria-label="Match state"><div class=hlv-match-timer>:</div><div class=hlv-match-score> : `), _tmpl$15 = /* @__PURE__ */ template(`<div class=hlv-app><div class=hlv-viewport><div class=hlv-title></div><div class=hlv-fps aria-label="Frames per second">FPS </div><button type=button class=hlv-screen>`), _tmpl$16 = /* @__PURE__ */ template(`<option>`), _tmpl$17 = /* @__PURE__ */ template(`<div class=hlv-context-menu><div class=hlv-context-title>About this player</div><div class=hlv-context-note>Fixes and improvements by Kv4sMan</div><div class=hlv-context-version>Player build v</div><button type=button>`), _tmpl$18 = /* @__PURE__ */ template(`<div class=hlv-crosshair aria-hidden=true style=top:50%>`), _tmpl$19 = /* @__PURE__ */ template(`<div class=hlv-chat-line>`), _tmpl$20 = /* @__PURE__ */ template(`<div class=hlv-killfeed-entry><span class=hlv-killfeed-killer></span><span class=hlv-killfeed-weapon></span><span class=hlv-killfeed-victim>`);
 function App(props) {
   let screen2 = null;
@@ -31221,7 +31367,8 @@ function App(props) {
       frameSamples.push({
         time,
         ms: previousRafTime > 0 ? time - previousRafTime : 0,
-        frame: game.renderStats.frame
+        frame: game.renderStats.frame,
+        renderMs: game.renderTimeMs
       });
       previousRafTime = time;
       const cutoff = time - 5e3;
@@ -31254,6 +31401,9 @@ function App(props) {
         const items = [...loader.map ? [loader.map] : [], ...loader.skies, ...loader.wads, ...loader.sounds, ...Object.values(loader.sprites), ...Object.values(loader.models)];
         const errors = items.filter((item) => item.isError()).map((item) => `${item.type}: ${item.name}`);
         const frameIntervals = frameSamples.slice(1).map((sample) => sample.ms);
+        const rafRenderGaps = frameSamples.slice(1).map((sample) => Math.max(0, sample.ms - sample.renderMs)).sort((a, b) => a - b);
+        const rafRenderGapAverage = rafRenderGaps.reduce((sum, value) => sum + value, 0) / Math.max(rafRenderGaps.length, 1);
+        const rafRenderGapP95 = rafRenderGaps[Math.min(rafRenderGaps.length - 1, Math.floor((rafRenderGaps.length - 1) * 0.95))] || 0;
         setDiagnostics((previous) => ({
           ...previous,
           canvas: `${canvas.width} × ${canvas.height} · DPR ${window.devicePixelRatio || 1}`,
@@ -31262,7 +31412,7 @@ function App(props) {
           fpsMinimum: sortedFps.length ? sortedFps[0] : 0,
           missedFrames: frameIntervals.filter((ms) => ms > 33).length,
           frameMs: frameStats.totalMs,
-          stageSummary: `12s CPU avg/p95 ms — frame ${stageSummary("frame")} · update ${stageSummary("update")} · clear ${stageSummary("clear")} · sky ${stageSummary("sky")} · world ${stageSummary("world")} · studio ${stageSummary("studio")}`,
+          stageSummary: `12s CPU avg/p95 ms — frame ${stageSummary("frame")} · update ${stageSummary("update")} · clear ${stageSummary("clear")} · sky ${stageSummary("sky")} · world ${stageSummary("world")} · studio ${stageSummary("studio")} · RAF-render gap ${rafRenderGapAverage.toFixed(1)}/${rafRenderGapP95.toFixed(1)}`,
           updateMs: frameStats.updateMs,
           clearMs: frameStats.clearMs,
           skyMs: frameStats.skyMs,
