@@ -794,7 +794,7 @@ class SoundSystem {
     return this.mediaStreamDestination?.stream.getAudioTracks()[0] || null;
   }
   channelKey(entity, channel) {
-    return `${Math.trunc(entity)}:${Math.max(0, Math.min(7, Math.trunc(channel)))}`;
+    return `${Math.trunc(entity)}:${Math.trunc(channel)}`;
   }
   getChannel(entity, channel) {
     const key = this.channelKey(entity, channel);
@@ -802,7 +802,7 @@ class SoundSystem {
     if (!active) {
       const gain = this.outputContext.createGain();
       gain.connect(this.masterGain);
-      active = { source: null, gain, soundName: "", safetyTimer: null };
+      active = { source: null, gain, soundName: "" };
       this.channels.set(key, active);
     }
     return active;
@@ -824,17 +824,10 @@ class SoundSystem {
     active.source = source;
     active.soundName = sound.name;
     active.offlineSample = this.offline && !loop ? { time: startAt, remaining: Math.max(0, sound.buffer.duration - sourceOffset), rate: playbackRate } : void 0;
-    if (loop && !this.offline) {
-      active.safetyTimer = setTimeout(() => {
-        if (active.source === source) this.stop(channel, entity);
-      }, 3e4);
-    }
     source.addEventListener("ended", () => {
       source.disconnect();
       if (active.source === source) {
         active.source = null;
-        if (active.safetyTimer) clearTimeout(active.safetyTimer);
-        active.safetyTimer = null;
       }
     });
   }
@@ -861,10 +854,6 @@ class SoundSystem {
   stop(channel, entity = 0) {
     const active = this.channels.get(this.channelKey(entity, channel));
     const source = active?.source;
-    if (active?.safetyTimer) {
-      clearTimeout(active.safetyTimer);
-      active.safetyTimer = null;
-    }
     if (source) {
       try {
         source.stop(this.playbackTime);
@@ -5903,12 +5892,9 @@ class Loader {
     this.loadWad("decals.wad");
     if (!this.config.silentPreview) {
       const sounds = replay.maps[0].resources.sounds;
-      const longJumpSamples = /* @__PURE__ */ new Set(["fvox/blip.wav", "fvox/powermove_on.wav"]);
       const normalizedSoundName = (name) => String(name).replace(/\\/g, "/").replace(/^sound\//i, "").toLowerCase();
-      const longJumpLoads = [];
       for (const sound of sounds) {
-        const load = this.loadSound(sound.name, sound.index, true);
-        if (longJumpSamples.has(normalizedSoundName(sound.name))) longJumpLoads.push(load);
+        void this.loadSound(sound.name, sound.index, true);
       }
       for (const explosion of [
         "weapons/explode3.wav",
@@ -5916,19 +5902,17 @@ class Loader {
         "weapons/explode5.wav"
       ]) {
         if (!sounds.some((sound) => sound.name.toLowerCase() === explosion)) {
-          this.loadSound(explosion, -1, true);
+          void this.loadSound(explosion, -1, true);
         }
       }
       if (!sounds.some((sound) => sound.name.toLowerCase() === "ambience/pulsemachine.wav")) {
-        this.loadSound("ambience/pulsemachine.wav", -1, true);
+        void this.loadSound("ambience/pulsemachine.wav", -1, true);
       }
       for (const sentenceSample of ["fvox/blip.wav", "fvox/powermove_on.wav"]) {
         if (!sounds.some((sound) => normalizedSoundName(sound.name) === sentenceSample)) {
-          longJumpLoads.push(this.loadSound(sentenceSample, -1, true));
+          void this.loadSound(sentenceSample, -1, true);
         }
       }
-      await Promise.all(longJumpLoads);
-      if (this.replay !== item) return;
     }
     for (const resource of replay.maps[0].resources.models) {
       const name = resource.name;
@@ -6112,19 +6096,17 @@ class Loader {
       if (magic !== "IDST") {
         throw new Error(`Invalid studio model response for ${name} (${JSON.stringify(magic)})`);
       }
-      if (optional) item.status = 1;
       let textureBuffer;
       if (StudioModel.needsExternalTextures(buffer)) {
-        if (optional) item.skip();
         const textureName = name.replace(/\.mdl$/i, "t.mdl");
         textureBuffer = await xhr(`${this.config.getBasePath()}/${textureName}`, {
           method: "GET",
           isBinary: true,
           progressCallback
         });
-        if (optional) item.status = 1;
       }
       item.done(StudioModel.parse(buffer, textureBuffer));
+      if (optional) item.skip();
       this.events.emit("load", item);
     } catch (err) {
       if (optional) {
@@ -6207,6 +6189,7 @@ class Loader {
   }
   async loadSound(name, index, optional = false) {
     const sound = new LoadItemSound(name);
+    if (optional) sound.skip();
     this.sounds.push(sound);
     this.events.emit("loadstart", sound);
     const progressCallback = (_1, progress) => {
@@ -6221,7 +6204,7 @@ class Loader {
     }).catch((err) => {
       sound.error();
       if (!optional) this.events.emit("error", err, sound);
-      this.checkStatus();
+      if (!optional) this.checkStatus();
     });
     if (sound.isError()) {
       return null;
@@ -6229,7 +6212,7 @@ class Loader {
     const data = await Sound.create(buffer).catch((err) => {
       sound.error();
       if (!optional) this.events.emit("error", err, sound);
-      this.checkStatus();
+      if (!optional) this.checkStatus();
     });
     if (!data || sound.isError()) {
       return null;
@@ -6237,8 +6220,9 @@ class Loader {
     data.index = index;
     data.name = name;
     sound.done(data);
+    if (optional) sound.skip();
     this.events.emit("load", sound);
-    this.checkStatus();
+    if (!optional) this.checkStatus();
     return data;
   }
 }
@@ -6925,7 +6909,7 @@ const updateGame = (game, state, dt) => {
       ];
       const forward = [Math.cos(yaw) * Math.cos(pitch), Math.sin(yaw) * Math.cos(pitch), -Math.sin(pitch)];
       const desiredPosition = anchor.map((value, axis) => value - forward[axis] * 112);
-      const clippedPosition = game.worldScene.traceLine(anchor, desiredPosition);
+      const clippedPosition = game.worldScene.traceLine(anchor, desiredPosition, game.replayEntities);
       game.presentation.cameraPos = smoothVector(game.presentation.cameraPos, [...clippedPosition]);
       game.presentation.cameraRot = game.player.cameraMode === "locked-chase" ? smoothAngles(game.presentation.cameraRot, chaseAngles) : chaseAngles;
     }
@@ -7360,6 +7344,8 @@ class ReplayPlayer {
     this.isPaused = false;
     this.speed = 1;
     this.lastEventSoundTimes = /* @__PURE__ */ new Map();
+    this.staticSoundChannels = /* @__PURE__ */ new Map();
+    this.nextStaticSoundChannel = 8;
     this.nextKillFeedId = 1;
     this.observedPlayerIndex = 0;
     this.cameraMode = "first-person";
@@ -7391,6 +7377,8 @@ class ReplayPlayer {
     this.isPaused = false;
     this.speed = 1;
     this.lastEventSoundTimes.clear();
+    this.staticSoundChannels.clear();
+    this.nextStaticSoundChannel = 8;
     this.nextKillFeedId = 1;
     if (this.game) {
       this.game.killFeed = [];
@@ -7807,7 +7795,7 @@ class ReplayPlayer {
         let damage = Math.max(0, Number(data.fparam1) || 0);
         for (let hitIndex = 0; hitIndex < 10; ++hitIndex) {
           const beamEnd = traceStart.map((value, axis) => value + direction[axis] * distance2);
-          const trace = this.game.worldScene.traceLineWithNormal(traceStart, beamEnd);
+          const trace = this.game.worldScene.traceLineWithNormal(traceStart, beamEnd, this.game.replayEntities);
           const beamBrightness = primaryFire ? 128 : Math.max(0, Math.min(255, damage));
           this.spawnBeamEffect(beamStart, trace.position, time, 0.1, {
             model: "sprites/smoke.spr",
@@ -7869,8 +7857,8 @@ class ReplayPlayer {
             break;
           }
           const insideStart = trace.position.map((value, axis) => value + direction[axis] * 8);
-          const farTrace = this.game.worldScene.traceLineWithNormal(insideStart, beamEnd);
-          const exitTrace = farTrace.hit ? this.game.worldScene.traceLineWithNormal(farTrace.position, trace.position) : farTrace;
+          const farTrace = this.game.worldScene.traceLineWithNormal(insideStart, beamEnd, this.game.replayEntities);
+          const exitTrace = farTrace.hit ? this.game.worldScene.traceLineWithNormal(farTrace.position, trace.position, this.game.replayEntities) : farTrace;
           const penetration = Math.hypot(
             exitTrace.position[0] - trace.position[0],
             exitTrace.position[1] - trace.position[1],
@@ -7908,7 +7896,7 @@ class ReplayPlayer {
           beamStart = [...traceStart];
         }
       } else {
-        const clippedEnd = this.game.worldScene.traceLine(muzzle, end);
+        const clippedEnd = this.game.worldScene.traceLine(muzzle, end, this.game.replayEntities);
         this.spawnMovingTracer(muzzle, clippedEnd, time);
       }
     }
@@ -8204,7 +8192,17 @@ class ReplayPlayer {
           const sound = this.game.sounds.find(
             (item) => item.index === msgSound.soundIndex
           );
-          if (sound && !this.game.soundSystem.isPlaying(6, msgSound.entityIndex)) {
+          const staticKey = [
+            msgSound.entityIndex,
+            msgSound.soundIndex,
+            ...(msgSound.position || []).map((value) => Math.round(value * 8))
+          ].join(":");
+          let channel = this.staticSoundChannels.get(staticKey);
+          if (channel === void 0) {
+            channel = this.nextStaticSoundChannel++;
+            this.staticSoundChannels.set(staticKey, channel);
+          }
+          if (sound && !this.game.soundSystem.isPlaying(channel, 0)) {
             const volume = this.getSpatialSoundVolume({
               ...msgSound,
               xPosition: msgSound.position?.[0] || 0,
@@ -8214,11 +8212,11 @@ class ReplayPlayer {
             if (volume >= 0.02) {
               this.game.soundSystem.play(
                 sound,
-                6,
+                channel,
                 volume,
                 true,
                 (msgSound.pitch || 100) / 100,
-                msgSound.entityIndex
+                0
               );
             }
           }
@@ -9586,6 +9584,7 @@ class WorldScene {
     this.bvhHitT = 1;
     this.bvhHitTriangle = -1;
     this.bvhStack = new Int32Array(256);
+    this.brushHitNormal = [0, 0, 1];
     this.buffer = params.buffer;
     this.beamBuffer = params.beamBuffer;
     this.context = params.context;
@@ -9750,12 +9749,12 @@ class WorldScene {
     matrix[13] = origin[1] + (right[1] * frameCenterX + up[1] * frameCenterZ) * scale$1;
     matrix[14] = origin[2] + (right[2] * frameCenterX + up[2] * frameCenterZ) * scale$1;
   }
-  traceLine(start, end) {
+  traceLine(start, end, brushEntities = []) {
     const position2 = [0, 0, 0];
-    this.traceLineInto(start, end, position2);
+    this.traceLineInto(start, end, position2, brushEntities);
     return position2;
   }
-  traceLineInto(start, end, out) {
+  traceLineInto(start, end, out, brushEntities = []) {
     const ox = Number(start[0]) || 0;
     const oy = Number(start[1]) || 0;
     const oz = Number(start[2]) || 0;
@@ -9763,13 +9762,16 @@ class WorldScene {
     const dy = (Number(end[1]) || 0) - oy;
     const dz = (Number(end[2]) || 0) - oz;
     const hit = this.intersectWorldRay(ox, oy, oz, dx, dy, dz);
-    const t = hit ? Math.max(0, this.bvhHitT - 1e-3) : 1;
+    let nearest = hit ? this.bvhHitT : 1;
+    const brushHit = this.intersectBrushEntities(ox, oy, oz, dx, dy, dz, nearest, brushEntities);
+    if (brushHit !== null) nearest = brushHit;
+    const t = nearest < 1 ? Math.max(0, nearest - 1e-3) : 1;
     out[0] = ox + dx * t;
     out[1] = oy + dy * t;
     out[2] = oz + dz * t;
-    return hit;
+    return nearest < 1;
   }
-  traceLineWithNormal(start, end) {
+  traceLineWithNormal(start, end, brushEntities = []) {
     const ox = Number(start[0]) || 0;
     const oy = Number(start[1]) || 0;
     const oz = Number(start[2]) || 0;
@@ -9799,6 +9801,11 @@ class WorldScene {
       const direction = facing > 0 ? -1 / normalLength : 1 / normalLength;
       nearestNormal = [normalX * direction, normalY * direction, normalZ * direction];
     }
+    const brushHit = this.intersectBrushEntities(ox, oy, oz, dx, dy, dz, nearest, brushEntities);
+    if (brushHit !== null && brushHit < nearest) {
+      nearest = brushHit;
+      nearestNormal = this.brushHitNormal;
+    }
     const visibleDistance = Math.max(0, nearest - 1e-3);
     return {
       position: [
@@ -9809,6 +9816,74 @@ class WorldScene {
       normal: nearestNormal,
       hit: nearest < 1
     };
+  }
+  /** Trace the current segment against moving BSP brush entities (doors, fences, lifts). */
+  intersectBrushEntities(ox, oy, oz, dx, dy, dz, limit, entities) {
+    const data = this.sceneInfo.data;
+    let nearest = limit;
+    let found = false;
+    for (const entity of entities) {
+      if (typeof entity?.model !== "string" || entity.model[0] !== "*") continue;
+      const modelIndex = Number.parseInt(entity.model.slice(1), 10);
+      const model = this.sceneInfo.models[modelIndex];
+      if (!model || modelIndex === 0) continue;
+      const [pitch = 0, yaw = 0, roll = 0] = entity.angles || [];
+      const radians = Math.PI / 180;
+      const matrix = this.modelMatrix;
+      const fromDemo = entity.modelindex !== void 0;
+      identity(matrix);
+      if (entity.origin) translate(matrix, matrix, entity.origin);
+      if (!fromDemo) translate(matrix, matrix, model.origin);
+      rotateZ(matrix, matrix, yaw * radians);
+      rotateY(matrix, matrix, pitch * radians);
+      rotateX(matrix, matrix, roll * radians);
+      if (fromDemo) translate(matrix, matrix, model.origin);
+      for (const face of model.faces) {
+        const end = face.offset + face.length;
+        for (let vertex = face.offset; vertex + 20 < end; vertex += 21) {
+          const a = this.transformBrushPoint(matrix, data[vertex], data[vertex + 1], data[vertex + 2]);
+          const b = this.transformBrushPoint(matrix, data[vertex + 7], data[vertex + 8], data[vertex + 9]);
+          const c = this.transformBrushPoint(matrix, data[vertex + 14], data[vertex + 15], data[vertex + 16]);
+          const e1x = b[0] - a[0], e1y = b[1] - a[1], e1z = b[2] - a[2];
+          const e2x = c[0] - a[0], e2y = c[1] - a[1], e2z = c[2] - a[2];
+          const px = dy * e2z - dz * e2y;
+          const py = dz * e2x - dx * e2z;
+          const pz = dx * e2y - dy * e2x;
+          const determinant = e1x * px + e1y * py + e1z * pz;
+          if (Math.abs(determinant) < 1e-5) continue;
+          const inverse = 1 / determinant;
+          const tx = ox - a[0], ty = oy - a[1], tz = oz - a[2];
+          const u = (tx * px + ty * py + tz * pz) * inverse;
+          if (u < 0 || u > 1) continue;
+          const qx = ty * e1z - tz * e1y;
+          const qy = tz * e1x - tx * e1z;
+          const qz = tx * e1y - ty * e1x;
+          const v = (dx * qx + dy * qy + dz * qz) * inverse;
+          const t = (e2x * qx + e2y * qy + e2z * qz) * inverse;
+          if (v < 0 || u + v > 1 || t < 0 || t >= nearest) continue;
+          nearest = t;
+          found = true;
+          const nx = e1y * e2z - e1z * e2y;
+          const ny = e1z * e2x - e1x * e2z;
+          const nz = e1x * e2y - e1y * e2x;
+          const length2 = Math.hypot(nx, ny, nz) || 1;
+          const facing = (nx * dx + ny * dy + nz * dz) / length2;
+          const sign = facing > 0 ? -1 / length2 : 1 / length2;
+          this.brushHitNormal[0] = nx * sign;
+          this.brushHitNormal[1] = ny * sign;
+          this.brushHitNormal[2] = nz * sign;
+        }
+      }
+    }
+    return found ? nearest : null;
+  }
+  transformBrushPoint(matrix, x, y, z) {
+    const w = matrix[3] * x + matrix[7] * y + matrix[11] * z + matrix[15] || 1;
+    return [
+      (matrix[0] * x + matrix[4] * y + matrix[8] * z + matrix[12]) / w,
+      (matrix[1] * x + matrix[5] * y + matrix[9] * z + matrix[13]) / w,
+      (matrix[2] * x + matrix[6] * y + matrix[10] * z + matrix[14]) / w
+    ];
   }
   /** Closest hit along a segment; returns false and leaves hit state at limit. */
   intersectWorldRay(ox, oy, oz, dx, dy, dz, limit = 1) {
@@ -31277,7 +31352,7 @@ function MatchAnalysis(props) {
   })();
 }
 delegateEvents(["click"]);
-const PLAYER_BUILD_VERSION = "1.0.26";
+const PLAYER_BUILD_VERSION = "1.0.27";
 var _tmpl$ = /* @__PURE__ */ template(`<label class=hlv-open-demo><span>Открыть DEM</span><input type=file accept=.dem,application/octet-stream>`), _tmpl$2 = /* @__PURE__ */ template(`<label class=hlv-spectator-picker><span>Наблюдать за</span><select>`), _tmpl$3 = /* @__PURE__ */ template(`<div class=hlv-admin-stats aria-label="Technical diagnostics"><div>Browser: </div><div>GPU: </div><div>Canvas: <!> · tab </div><div>Rendered FPS <!> avg · <!> 12s low · <!> min · RAF gaps &gt;33ms: </div><svg class=hlv-fps-graph viewBox="0 0 320 72"role=img aria-label="FPS history over the last 12 seconds"preserveAspectRatio=none><line class=hlv-fps-target x1=0 y1=16 x2=320 y2=16></line><polyline class=hlv-fps-line></polyline></svg><div>Latest frame <!> ms</div><div></div><div>Map: <!> · scale </div><div>World caches: </div><div>Light grid: </div><div>Asset load errors: `), _tmpl$4 = /* @__PURE__ */ template(`<span class=hlv-zoom-crosshair aria-hidden=true style=top:50%>`), _tmpl$5 = /* @__PURE__ */ template(`<button type=button aria-label="Увеличить миникарту / Expand minimap">`), _tmpl$6 = /* @__PURE__ */ template(`<div class=hlv-minimap><div class=hlv-minimap-toolbar><button type=button>MAP `), _tmpl$7 = /* @__PURE__ */ template(`<div class=hlv-hud-health><svg aria-label=HP viewBox="0 0 24 24"><path fill=currentColor d="M9 2h6v7h7v6h-7v7H9v-7H2V9h7z"></path></svg><span>`), _tmpl$8 = /* @__PURE__ */ template(`<div class=hlv-hud-armor><svg aria-label=Armor viewBox="0 0 24 24"><path fill=currentColor d="M12 1 3 5v6c0 6 4 10 9 12 5-2 9-6 9-12V5z"></path></svg><span>`), _tmpl$9 = /* @__PURE__ */ template(`<img alt>`), _tmpl$0 = /* @__PURE__ */ template(`<span>`), _tmpl$1 = /* @__PURE__ */ template(`<i>|`), _tmpl$10 = /* @__PURE__ */ template(`<span class=hlv-hud-secondary-ammo><img alt><span>`), _tmpl$11 = /* @__PURE__ */ template(`<div class=hlv-hud-ammo>`), _tmpl$12 = /* @__PURE__ */ template(`<div class=hlv-game-hud aria-label="Game HUD"><div class=hlv-chat aria-label=Chat></div><div class=hlv-vital-row>`), _tmpl$13 = /* @__PURE__ */ template(`<div class=hlv-killfeed aria-label="Kill feed">`), _tmpl$14 = /* @__PURE__ */ template(`<div class=hlv-match-state aria-label="Match state"><div class=hlv-match-timer>:</div><div class=hlv-match-score> : `), _tmpl$15 = /* @__PURE__ */ template(`<div class=hlv-app><div class=hlv-viewport><div class=hlv-title></div><div class=hlv-fps aria-label="Frames per second">FPS </div><button type=button class=hlv-screen>`), _tmpl$16 = /* @__PURE__ */ template(`<option>`), _tmpl$17 = /* @__PURE__ */ template(`<div class=hlv-context-menu><div class=hlv-context-title>About this player</div><div class=hlv-context-note>Fixes and improvements by Kv4sMan</div><div class=hlv-context-version>Player build v</div><button type=button>`), _tmpl$18 = /* @__PURE__ */ template(`<div class=hlv-crosshair aria-hidden=true style=top:50%>`), _tmpl$19 = /* @__PURE__ */ template(`<div class=hlv-chat-line>`), _tmpl$20 = /* @__PURE__ */ template(`<div class=hlv-killfeed-entry><span class=hlv-killfeed-killer></span><span class=hlv-killfeed-weapon></span><span class=hlv-killfeed-victim>`);
 function App(props) {
   let screen2 = null;
