@@ -5903,8 +5903,12 @@ class Loader {
     this.loadWad("decals.wad");
     if (!this.config.silentPreview) {
       const sounds = replay.maps[0].resources.sounds;
+      const longJumpSamples = /* @__PURE__ */ new Set(["fvox/blip.wav", "fvox/powermove_on.wav"]);
+      const normalizedSoundName = (name) => String(name).replace(/\\/g, "/").replace(/^sound\//i, "").toLowerCase();
+      const longJumpLoads = [];
       for (const sound of sounds) {
-        this.loadSound(sound.name, sound.index, true);
+        const load = this.loadSound(sound.name, sound.index, true);
+        if (longJumpSamples.has(normalizedSoundName(sound.name))) longJumpLoads.push(load);
       }
       for (const explosion of [
         "weapons/explode3.wav",
@@ -5919,10 +5923,12 @@ class Loader {
         this.loadSound("ambience/pulsemachine.wav", -1, true);
       }
       for (const sentenceSample of ["fvox/blip.wav", "fvox/powermove_on.wav"]) {
-        if (!sounds.some((sound) => sound.name.toLowerCase() === sentenceSample)) {
-          this.loadSound(sentenceSample, -1, true);
+        if (!sounds.some((sound) => normalizedSoundName(sound.name) === sentenceSample)) {
+          longJumpLoads.push(this.loadSound(sentenceSample, -1, true));
         }
       }
+      await Promise.all(longJumpLoads);
+      if (this.replay !== item) return;
     }
     for (const resource of replay.maps[0].resources.models) {
       const name = resource.name;
@@ -6218,7 +6224,7 @@ class Loader {
       this.checkStatus();
     });
     if (sound.isError()) {
-      return;
+      return null;
     }
     const data = await Sound.create(buffer).catch((err) => {
       sound.error();
@@ -6226,13 +6232,14 @@ class Loader {
       this.checkStatus();
     });
     if (!data || sound.isError()) {
-      return;
+      return null;
     }
     data.index = index;
     data.name = name;
     sound.done(data);
     this.events.emit("load", sound);
     this.checkStatus();
+    return data;
   }
 }
 class Mouse {
@@ -7946,8 +7953,8 @@ class ReplayPlayer {
       origin[2] - this.game.camera.position[2]
     ) < 64);
     this.addWeaponEventEffects(eventName, data, entity, origin, isViewEntity, time);
-    const hasRecentRecordedWeaponAnimation = time - this.state.weaponAnimMessageTime >= 0 && time - this.state.weaponAnimMessageTime < 0.08;
-    if (isViewEntity && !hasRecentRecordedWeaponAnimation) {
+    const hasSameFrameRecordedWeaponAnimation = time - this.state.weaponAnimMessageTime >= 0 && time - this.state.weaponAnimMessageTime < 5e-3;
+    if (isViewEntity && !hasSameFrameRecordedWeaponAnimation) {
       const seed2 = Math.abs(Math.trunc(time * 1e3));
       const animations = {
         "glock1.sc": [data.bparam1 ? 4 : 3, 2],
@@ -8237,13 +8244,13 @@ class ReplayPlayer {
           }
         } else if (message.type >= 64) {
           const custom = message.data;
-          if (custom.name === "ItemPickup") {
+          if (String(custom.name || "").toLowerCase() === "itempickup") {
             const payload = custom.payload;
             let itemName = "";
             for (let i = 0; i < (payload?.length || 0) && payload[i] !== 0; ++i) {
               itemName += String.fromCharCode(payload[i]);
             }
-            if (itemName.toLowerCase() === "item_longjump") {
+            if (itemName.trim().toLowerCase() === "item_longjump") {
               this.playLongJumpPickupSound(frame.time, playbackTime);
             }
           }
@@ -31264,7 +31271,7 @@ function MatchAnalysis(props) {
   })();
 }
 delegateEvents(["click"]);
-const PLAYER_BUILD_VERSION = "1.0.24";
+const PLAYER_BUILD_VERSION = "1.0.25";
 var _tmpl$ = /* @__PURE__ */ template(`<label class=hlv-open-demo><span>Открыть DEM</span><input type=file accept=.dem,application/octet-stream>`), _tmpl$2 = /* @__PURE__ */ template(`<label class=hlv-spectator-picker><span>Наблюдать за</span><select>`), _tmpl$3 = /* @__PURE__ */ template(`<div class=hlv-admin-stats aria-label="Technical diagnostics"><div>Browser: </div><div>GPU: </div><div>Canvas: <!> · tab </div><div>Rendered FPS <!> avg · <!> 12s low · <!> min · RAF gaps &gt;33ms: </div><svg class=hlv-fps-graph viewBox="0 0 320 72"role=img aria-label="FPS history over the last 12 seconds"preserveAspectRatio=none><line class=hlv-fps-target x1=0 y1=16 x2=320 y2=16></line><polyline class=hlv-fps-line></polyline></svg><div>Latest frame <!> ms</div><div></div><div>Map: <!> · scale </div><div>World caches: </div><div>Light grid: </div><div>Asset load errors: `), _tmpl$4 = /* @__PURE__ */ template(`<span class=hlv-zoom-crosshair aria-hidden=true style=top:50%>`), _tmpl$5 = /* @__PURE__ */ template(`<button type=button aria-label="Увеличить миникарту / Expand minimap">`), _tmpl$6 = /* @__PURE__ */ template(`<div class=hlv-minimap><div class=hlv-minimap-toolbar><button type=button>MAP `), _tmpl$7 = /* @__PURE__ */ template(`<div class=hlv-hud-health><svg aria-label=HP viewBox="0 0 24 24"><path fill=currentColor d="M9 2h6v7h7v6h-7v7H9v-7H2V9h7z"></path></svg><span>`), _tmpl$8 = /* @__PURE__ */ template(`<div class=hlv-hud-armor><svg aria-label=Armor viewBox="0 0 24 24"><path fill=currentColor d="M12 1 3 5v6c0 6 4 10 9 12 5-2 9-6 9-12V5z"></path></svg><span>`), _tmpl$9 = /* @__PURE__ */ template(`<img alt>`), _tmpl$0 = /* @__PURE__ */ template(`<span>`), _tmpl$1 = /* @__PURE__ */ template(`<i>|`), _tmpl$10 = /* @__PURE__ */ template(`<span class=hlv-hud-secondary-ammo><img alt><span>`), _tmpl$11 = /* @__PURE__ */ template(`<div class=hlv-hud-ammo>`), _tmpl$12 = /* @__PURE__ */ template(`<div class=hlv-game-hud aria-label="Game HUD"><div class=hlv-chat aria-label=Chat></div><div class=hlv-vital-row>`), _tmpl$13 = /* @__PURE__ */ template(`<div class=hlv-killfeed aria-label="Kill feed">`), _tmpl$14 = /* @__PURE__ */ template(`<div class=hlv-match-state aria-label="Match state"><div class=hlv-match-timer>:</div><div class=hlv-match-score> : `), _tmpl$15 = /* @__PURE__ */ template(`<div class=hlv-app><div class=hlv-viewport><div class=hlv-title></div><div class=hlv-fps aria-label="Frames per second">FPS </div><button type=button class=hlv-screen>`), _tmpl$16 = /* @__PURE__ */ template(`<option>`), _tmpl$17 = /* @__PURE__ */ template(`<div class=hlv-context-menu><div class=hlv-context-title>About this player</div><div class=hlv-context-note>Fixes and improvements by Kv4sMan</div><div class=hlv-context-version>Player build v</div><button type=button>`), _tmpl$18 = /* @__PURE__ */ template(`<div class=hlv-crosshair aria-hidden=true style=top:50%>`), _tmpl$19 = /* @__PURE__ */ template(`<div class=hlv-chat-line>`), _tmpl$20 = /* @__PURE__ */ template(`<div class=hlv-killfeed-entry><span class=hlv-killfeed-killer></span><span class=hlv-killfeed-weapon></span><span class=hlv-killfeed-victim>`);
 function App(props) {
   let screen2 = null;
