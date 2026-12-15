@@ -6749,9 +6749,20 @@ function networkBeam(entity, entities, time) {
     frame: Math.floor((entity.frame ?? 0) + time * (entity.framerate ?? 0))
   };
 }
+const SCOPED_SHOT_ZOOM_FLASH_SECONDS = 0.08;
 function resolveZoomFov(defaultFov, recordedFov) {
   const fov = Number(recordedFov);
   return Number.isFinite(fov) && fov > 0 && fov < 60 ? fov : defaultFov;
+}
+function lastScopedCrossbowShot(shots, time) {
+  let low = 0;
+  let high = shots.length;
+  while (low < high) {
+    const middle = low + high >>> 1;
+    if (shots[middle] <= time) low = middle + 1;
+    else high = middle;
+  }
+  return low > 0 ? shots[low - 1] : -Infinity;
 }
 const EVENT_SOUNDS = {
   "shotgun1.sc": ["weapons/sbarrel1.wav"],
@@ -7152,7 +7163,12 @@ const updateGame = (game, state, dt) => {
   const observedArmor = usesV4Vitals ? vitals?.armor : (hltv && fresh(playerHud?.armorExpiresAt) ? playerHud?.armor : void 0) ?? vitals?.armor;
   const hudWeaponKnown = hltv && Number.isFinite(playerHud?.currentWeapon);
   const weaponId = hltv ? (hudWeaponKnown ? Number(playerHud?.currentWeapon) : 0) || weaponIdsByModel[observedWeaponName] || 0 : state.currentWeapon || client.m_iId || 0;
-  const resolvedFov = resolveZoomFov(game.view.values.fov, weaponId === 6 ? recordedFov : void 0);
+  const scopedShotTime = isHltv ? lastScopedCrossbowShot(map?.scopedCrossbowShots[viewEntity] || [], game.player.currentTime) : -Infinity;
+  const scopedShotFlash = scopedShotTime > -Infinity && game.player.currentTime - scopedShotTime <= SCOPED_SHOT_ZOOM_FLASH_SECONDS;
+  const resolvedFov = resolveZoomFov(
+    game.view.values.fov,
+    scopedShotFlash ? 20 : weaponId === 6 ? recordedFov : void 0
+  );
   game.camera.setHorizontalFov(game.followsPlayer ? resolvedFov : game.view.values.fov);
   const reserveAmmoFields = {
     2: "ammo_9mm",
@@ -31201,7 +31217,7 @@ function MatchAnalysis(props) {
   })();
 }
 delegateEvents(["click"]);
-const PLAYER_BUILD_VERSION = "1.0.22";
+const PLAYER_BUILD_VERSION = "1.0.23";
 var _tmpl$ = /* @__PURE__ */ template(`<label class=hlv-open-demo><span>Открыть DEM</span><input type=file accept=.dem,application/octet-stream>`), _tmpl$2 = /* @__PURE__ */ template(`<label class=hlv-spectator-picker><span>Наблюдать за</span><select>`), _tmpl$3 = /* @__PURE__ */ template(`<div class=hlv-admin-stats aria-label="Technical diagnostics"><div>Browser: </div><div>GPU: </div><div>Canvas: <!> · tab </div><div>Rendered FPS <!> avg · <!> 12s low · <!> min · RAF gaps &gt;33ms: </div><svg class=hlv-fps-graph viewBox="0 0 320 72"role=img aria-label="FPS history over the last 12 seconds"preserveAspectRatio=none><line class=hlv-fps-target x1=0 y1=16 x2=320 y2=16></line><polyline class=hlv-fps-line></polyline></svg><div>Latest frame <!> ms</div><div></div><div>Map: <!> · scale </div><div>World caches: </div><div>Light grid: </div><div>Asset load errors: `), _tmpl$4 = /* @__PURE__ */ template(`<span class=hlv-zoom-crosshair aria-hidden=true style=top:50%>`), _tmpl$5 = /* @__PURE__ */ template(`<button type=button aria-label="Увеличить миникарту / Expand minimap">`), _tmpl$6 = /* @__PURE__ */ template(`<div class=hlv-minimap><div class=hlv-minimap-toolbar><button type=button>MAP `), _tmpl$7 = /* @__PURE__ */ template(`<div class=hlv-hud-health><svg aria-label=HP viewBox="0 0 24 24"><path fill=currentColor d="M9 2h6v7h7v6h-7v7H9v-7H2V9h7z"></path></svg><span>`), _tmpl$8 = /* @__PURE__ */ template(`<div class=hlv-hud-armor><svg aria-label=Armor viewBox="0 0 24 24"><path fill=currentColor d="M12 1 3 5v6c0 6 4 10 9 12 5-2 9-6 9-12V5z"></path></svg><span>`), _tmpl$9 = /* @__PURE__ */ template(`<img alt>`), _tmpl$0 = /* @__PURE__ */ template(`<span>`), _tmpl$1 = /* @__PURE__ */ template(`<i>|`), _tmpl$10 = /* @__PURE__ */ template(`<span class=hlv-hud-secondary-ammo><img alt><span>`), _tmpl$11 = /* @__PURE__ */ template(`<div class=hlv-hud-ammo>`), _tmpl$12 = /* @__PURE__ */ template(`<div class=hlv-game-hud aria-label="Game HUD"><div class=hlv-chat aria-label=Chat></div><div class=hlv-vital-row>`), _tmpl$13 = /* @__PURE__ */ template(`<div class=hlv-killfeed aria-label="Kill feed">`), _tmpl$14 = /* @__PURE__ */ template(`<div class=hlv-match-state aria-label="Match state"><div class=hlv-match-timer>:</div><div class=hlv-match-score> : `), _tmpl$15 = /* @__PURE__ */ template(`<div class=hlv-app><div class=hlv-viewport><div class=hlv-title></div><div class=hlv-fps aria-label="Frames per second">FPS </div><button type=button class=hlv-screen>`), _tmpl$16 = /* @__PURE__ */ template(`<option>`), _tmpl$17 = /* @__PURE__ */ template(`<div class=hlv-context-menu><div class=hlv-context-title>About this player</div><div class=hlv-context-note>Fixes and improvements by Kv4sMan</div><div class=hlv-context-version>Player build v</div><button type=button>`), _tmpl$18 = /* @__PURE__ */ template(`<div class=hlv-crosshair aria-hidden=true style=top:50%>`), _tmpl$19 = /* @__PURE__ */ template(`<div class=hlv-chat-line>`), _tmpl$20 = /* @__PURE__ */ template(`<div class=hlv-killfeed-entry><span class=hlv-killfeed-killer></span><span class=hlv-killfeed-weapon></span><span class=hlv-killfeed-victim>`);
 function App(props) {
   let screen2 = null;
@@ -31430,7 +31446,10 @@ function App(props) {
     const offZoom = game.events.on("postupdate", () => {
       const zoom = game.camera.horizontalFov < 60;
       setZoomed(zoom);
-      if (zoom) setZoomCrossbow(game.hud.weaponIcon.includes("crossbow"));
+      const replay = game.player.replay;
+      const scopedShotTime = replay?.isHltv ? lastScopedCrossbowShot(replay.maps[game.player.currentMap]?.scopedCrossbowShots[game.player.observedPlayerIndex] || [], game.player.currentTime) : -Infinity;
+      const scopedShotFlash = scopedShotTime > -Infinity && game.player.currentTime - scopedShotTime <= SCOPED_SHOT_ZOOM_FLASH_SECONDS;
+      if (zoom) setZoomCrossbow(game.hud.weaponIcon.includes("crossbow") || scopedShotFlash);
     });
     const offModeChange = game.events.on("modechange", (mode) => setGameState({
       mode
