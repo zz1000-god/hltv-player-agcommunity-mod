@@ -66,6 +66,14 @@
 
 .hlv-context-title { padding: 5px 8px; font-weight: 700; }
 .hlv-context-note { padding: 4px 8px 8px; color: #bfc2ca; }
+.hlv-context-version {
+  margin: 0 8px 6px;
+  padding: 5px 7px;
+  border-radius: 4px;
+  color: #bfc2ca;
+  background: #ffffff0d;
+  font: 11px/1.4 ui-monospace, SFMono-Regular, Consolas, monospace;
+}
 .hlv-context-menu button {
   width: 100%;
   padding: 7px 8px;
