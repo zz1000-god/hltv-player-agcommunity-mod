@@ -6391,8 +6391,7 @@ class Context {
   }
   static checkWebGLSupport() {
     const MESSAGES = {
-      BAD_BROWSER: "Your browser does not seem to support WebGL",
-      BAD_GPU: "Your graphics card does not seem to support WebGL"
+      BAD_BROWSER: "Your browser does not seem to support WebGL"
     };
     if (!window.WebGLRenderingContext) {
       return {
@@ -6400,26 +6399,10 @@ class Context {
         message: MESSAGES.BAD_BROWSER
       };
     }
-    const c = document.createElement("canvas");
-    try {
-      const ctx = c.getContext("webgl") || c.getContext("experimental-webgl");
-      if (ctx) {
-        ctx.getExtension("WEBGL_lose_context")?.loseContext();
-        return {
-          hasSupport: true,
-          message: ""
-        };
-      }
-      return {
-        hasSupport: false,
-        message: MESSAGES.BAD_GPU
-      };
-    } catch (e) {
-      return {
-        hasSupport: false,
-        message: MESSAGES.BAD_GPU
-      };
-    }
+    return {
+      hasSupport: true,
+      message: ""
+    };
   }
   constructor(gl) {
     this.gl = gl;
@@ -9178,8 +9161,14 @@ class SkyScene {
     return new SkyScene({ context, shader });
   }
   changeMap(bsp) {
-    if (bsp.skies.length !== 6) {
+    const sideNames = bsp.skies.map((sky) => sky.name.slice(-2).toLowerCase());
+    if (bsp.skies.length === 0) {
       this.isReady = false;
+      return;
+    }
+    if (bsp.skies.length !== 6 || new Set(sideNames).size !== 6) {
+      this.isReady = false;
+      console.warn("Skybox needs six unique sides:", sideNames);
       return;
     }
     const gl = this.context.gl;
@@ -9394,12 +9383,12 @@ class SkyScene {
         imageData.data[i] = sky.data[i];
       }
       smctx.putImageData(imageData, 0, 0);
-      const side = sky.name.slice(-2);
+      const side = sky.name.slice(-2).toLowerCase();
       const c = coords[side] ? coords[side] : [];
       if (!ctx) {
         throw new Error("Runtime error.");
       }
-      ctx.drawImage(smc, c[0], c[1]);
+      ctx.drawImage(smc, c[0], c[1], 256, 256);
     }
     const pixelData = ctx.getImageData(0, 0, 512, 1024).data;
     gl.bindTexture(gl.TEXTURE_2D, texture);
@@ -9442,6 +9431,15 @@ class SkyScene {
     }
     const gl = this.context.gl;
     const shader = this.shader;
+    gl.activeTexture(gl.TEXTURE0);
+    gl.enable(gl.DEPTH_TEST);
+    gl.depthFunc(gl.LEQUAL);
+    gl.depthMask(true);
+    gl.enable(gl.CULL_FACE);
+    gl.cullFace(gl.FRONT);
+    gl.disable(gl.SCISSOR_TEST);
+    gl.colorMask(true, true, true, true);
+    gl.disable(gl.BLEND);
     shader.useProgram(gl);
     gl.bindTexture(gl.TEXTURE_2D, this.texture);
     gl.bindBuffer(gl.ARRAY_BUFFER, this.vertexBuffer);
@@ -9463,6 +9461,8 @@ class SkyScene {
     shader.setProjectionMatrix(gl, camera.projectionMatrix);
     gl.drawElements(gl.TRIANGLES, 36, gl.UNSIGNED_BYTE, 0);
     gl.clear(gl.DEPTH_BUFFER_BIT);
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
   }
 }
 const fragmentSrc = `#ifdef GL_ES
@@ -31491,7 +31491,7 @@ function MatchAnalysis(props) {
   })();
 }
 delegateEvents(["click"]);
-const PLAYER_BUILD_VERSION = "1.0.37";
+const PLAYER_BUILD_VERSION = "1.0.38";
 var _tmpl$ = /* @__PURE__ */ template(`<label class=hlv-open-demo><span>Открыть DEM</span><input type=file accept=.dem,application/octet-stream>`), _tmpl$2 = /* @__PURE__ */ template(`<label class=hlv-spectator-picker><span>Наблюдать за</span><select>`), _tmpl$3 = /* @__PURE__ */ template(`<div class=hlv-admin-stats aria-label="Technical diagnostics"><div>Browser: </div><div>GPU: </div><div>Canvas: <!> · tab </div><div>Rendered FPS <!> avg · <!> 12s low · <!> min · RAF gaps &gt;33ms: </div><svg class=hlv-fps-graph viewBox="0 0 320 72"role=img aria-label="FPS history over the last 12 seconds"preserveAspectRatio=none><line class=hlv-fps-target x1=0 y1=16 x2=320 y2=16></line><polyline class=hlv-fps-line></polyline></svg><div>Latest frame <!> ms</div><div></div><div>Map: <!> · scale </div><div>World caches: </div><div>Light grid: </div><div>Asset load errors: `), _tmpl$4 = /* @__PURE__ */ template(`<span class=hlv-zoom-crosshair aria-hidden=true style=top:50%>`), _tmpl$5 = /* @__PURE__ */ template(`<button type=button aria-label="Увеличить миникарту / Expand minimap">`), _tmpl$6 = /* @__PURE__ */ template(`<div class=hlv-minimap><div class=hlv-minimap-toolbar><button type=button>MAP `), _tmpl$7 = /* @__PURE__ */ template(`<div class=hlv-hud-health><svg aria-label=HP viewBox="0 0 24 24"><path fill=currentColor d="M9 2h6v7h7v6h-7v7H9v-7H2V9h7z"></path></svg><span>`), _tmpl$8 = /* @__PURE__ */ template(`<div class=hlv-hud-armor><svg aria-label=Armor viewBox="0 0 24 24"><path fill=currentColor d="M12 1 3 5v6c0 6 4 10 9 12 5-2 9-6 9-12V5z"></path></svg><span>`), _tmpl$9 = /* @__PURE__ */ template(`<img alt>`), _tmpl$0 = /* @__PURE__ */ template(`<span>`), _tmpl$1 = /* @__PURE__ */ template(`<i>|`), _tmpl$10 = /* @__PURE__ */ template(`<span class=hlv-hud-secondary-ammo><img alt><span>`), _tmpl$11 = /* @__PURE__ */ template(`<div class=hlv-hud-ammo>`), _tmpl$12 = /* @__PURE__ */ template(`<div class=hlv-game-hud aria-label="Game HUD"><div class=hlv-chat aria-label=Chat></div><div class=hlv-vital-row>`), _tmpl$13 = /* @__PURE__ */ template(`<div class=hlv-killfeed aria-label="Kill feed">`), _tmpl$14 = /* @__PURE__ */ template(`<div class=hlv-match-state aria-label="Match state"><div class=hlv-match-timer>:</div><div class=hlv-match-score> : `), _tmpl$15 = /* @__PURE__ */ template(`<div class=hlv-app><div class=hlv-viewport><div class=hlv-title></div><div class=hlv-fps aria-label="Frames per second">FPS </div><button type=button class=hlv-screen>`), _tmpl$16 = /* @__PURE__ */ template(`<option>`), _tmpl$17 = /* @__PURE__ */ template(`<div class=hlv-context-menu><div class=hlv-context-title>About this player</div><div class=hlv-context-note>Fixes and improvements by Kv4sMan</div><div class=hlv-context-version>Player build v</div><button type=button>`), _tmpl$18 = /* @__PURE__ */ template(`<div class=hlv-crosshair aria-hidden=true style=top:50%>`), _tmpl$19 = /* @__PURE__ */ template(`<div class=hlv-chat-line>`), _tmpl$20 = /* @__PURE__ */ template(`<div class=hlv-killfeed-entry><span class=hlv-killfeed-killer></span><span class=hlv-killfeed-weapon></span><span class=hlv-killfeed-victim>`);
 function App(props) {
   let screen2 = null;
@@ -31583,8 +31583,7 @@ function App(props) {
     const game = props.game;
     const root = props.root;
     const gl = game.context.gl;
-    const debugRenderer = gl.getExtension("WEBGL_debug_renderer_info");
-    const gpu = String(debugRenderer ? gl.getParameter(debugRenderer.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER));
+    const gpu = String(gl.getParameter(gl.RENDERER));
     setDiagnostics((previous) => ({
       ...previous,
       gpu

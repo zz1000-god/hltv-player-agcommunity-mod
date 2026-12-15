@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         HLTV Player Mod for AG Community
 // @namespace    https://github.com/zz1000-god/hltv-player-agcommunity-mod
-// @version      1.0.37
+// @version      1.0.38
 // @updateURL    https://github.com/zz1000-god/hltv-player-agcommunity-mod/releases/latest/download/hltv-player-agcommunity-mod.user.js
 // @downloadURL  https://github.com/zz1000-god/hltv-player-agcommunity-mod/releases/latest/download/hltv-player-agcommunity-mod.user.js
 // @description  Loads the Kv4sMan HLTV player fixes, camera modes, FPS counter, and admin diagnostics.
@@ -15,7 +15,7 @@
 (() => {
   'use strict';
 
-  const release = 'https://cdn.jsdelivr.net/gh/zz1000-god/hltv-player-agcommunity-mod@v1.0.37';
+  const release = 'https://cdn.jsdelivr.net/gh/zz1000-god/hltv-player-agcommunity-mod@v1.0.38';
   const originalPlayerModules = [
     '/demo-viewer/kv4sman-1.0.17/hlviewer-smooth.js?v=body-queue-1',
     '/demo-viewer/hlviewer.js?v=agvitals-ammo-v4'
