@@ -13,6 +13,7 @@ Tampermonkey distribution of the modified HLTV demo viewer by Kv4sMan.
 - Rendering optimizations: bounded caches, spatially indexed light sampling, reduced per-frame DOM reads and allocations
 - GoldSrc render order for translucent sprites and beams, so depth-tested effects correctly composite with player models
 - Shows the loaded player build version in the right-click menu for update verification
+- Intercepts the current versioned `hlviewer-smooth.js` module URL used by AG Community
 
 ## Install
 
