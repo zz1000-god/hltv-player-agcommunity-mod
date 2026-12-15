@@ -6847,7 +6847,19 @@ const updateGame = (game, state, dt) => {
   const chaseTargetEntity = viewEntity > 0 ? state.entities[viewEntity] : void 0;
   const observedEntity = game.player.replay?.isHltv && viewEntity > 0 ? state.entities[viewEntity] : void 0;
   const observedVitals = state.vitals?.[viewEntity];
+  let latestObservedDeath;
+  if (observedEntity) {
+    for (const event of game.player.replay?.deathEvents || []) {
+      if (event.victimIndex === viewEntity && event.time <= game.player.currentTime && (!latestObservedDeath || event.time > latestObservedDeath.time)) latestObservedDeath = event;
+    }
+  }
   const observedIsDead = Boolean(observedEntity && (Number(observedEntity.deadflag) > 0 || Number.isFinite(Number(observedEntity.health)) && Number(observedEntity.health) <= 0 || observedVitals?.alive === false || observedVitals?.health === 0));
+  const hasFreshLivingStateAfterDeath = Boolean(
+    latestObservedDeath && state.entityStateTime > latestObservedDeath.time && Number(observedEntity?.health) > 0 && Number(observedEntity?.deadflag) <= 0 && observedVitals?.alive !== false
+  );
+  const holdCameraForDeath = observedIsDead || Boolean(
+    latestObservedDeath && !hasFreshLivingStateAfterDeath
+  );
   const entitySnapshotAge = Math.max(
     0,
     Math.min(0.1, game.player.currentTime - (Number(state.entityStateTime) || 0))
@@ -6890,13 +6902,12 @@ const updateGame = (game, state, dt) => {
     0
   ] : cameraRotationTarget;
   if (game.usesReplayCamera) {
-    if (observedIsDead) {
-      if (!game.presentation.cameraPos) {
-        game.presentation.cameraPos = state.cameraPos?.every(Number.isFinite) ? [...state.cameraPos] : [...game.camera.position];
-      }
-      if (!game.presentation.cameraRot) {
-        game.presentation.cameraRot = state.cameraRot?.every(Number.isFinite) ? [...state.cameraRot] : game.camera.rotation.map((angle) => angle * 180 / Math.PI);
-      }
+    if (holdCameraForDeath) {
+      const saved = game.player.lastAliveCameraPose;
+      const savedPosition = saved?.position || (state.cameraPos?.every((value) => Number.isFinite(value) && Math.abs(value) < 32768) ? state.cameraPos : game.camera.position);
+      const savedRotation = saved?.rotation || (state.cameraRot?.every(Number.isFinite) ? state.cameraRot : game.camera.rotation.map((angle) => angle * 180 / Math.PI));
+      game.presentation.cameraPos = [...savedPosition];
+      game.presentation.cameraRot = [...savedRotation];
     } else if (game.player.cameraMode === "first-person") {
       game.presentation.cameraPos = observedEntity ? [...cameraTarget] : smoothVector(game.presentation.cameraPos, cameraTarget);
       game.presentation.cameraRot = smoothAngles(game.presentation.cameraRot, cameraRotationTarget);
@@ -6922,6 +6933,12 @@ const updateGame = (game, state, dt) => {
           game.camera.rotation[i] = toRadian(game.presentation.cameraRot[i]);
         }
       }
+    }
+    if (!holdCameraForDeath && game.camera.position.every((value) => Number.isFinite(value) && Math.abs(value) < 32768)) {
+      game.player.lastAliveCameraPose = {
+        position: [...game.camera.position],
+        rotation: game.camera.rotation.map((angle) => angle * 180 / Math.PI)
+      };
     }
   }
   const isHltv = Boolean(game.player.replay?.isHltv);
@@ -7355,6 +7372,7 @@ class ReplayPlayer {
     this.tempEntityNext = [0, 0, 0];
     this.tempEntityContact = [0, 0, 0];
     this.followSegmentScratch = [];
+    this.lastAliveCameraPose = null;
     this.reset();
     this.game = game;
     this.state = new ReplayState();
@@ -7380,6 +7398,7 @@ class ReplayPlayer {
     this.isPaused = false;
     this.speed = 1;
     this.lastEventSoundTimes.clear();
+    this.lastAliveCameraPose = null;
     this.staticSoundChannels.clear();
     this.nextStaticSoundChannel = 8;
     this.lastLongJumpSoundAt = -Infinity;
@@ -7483,6 +7502,7 @@ class ReplayPlayer {
     const player = this.getSpectatorPlayers().find((entry) => entry.index === index);
     if (!player || this.observedPlayerIndex === index) return;
     this.observedPlayerIndex = index;
+    this.lastAliveCameraPose = null;
     this.game.presentation = { cameraPos: null, cameraRot: null, entities: /* @__PURE__ */ new Map() };
     this.game.soundSystem.stopAll();
     updateGame(this.game, this.state, 1);
@@ -31369,7 +31389,7 @@ function MatchAnalysis(props) {
   })();
 }
 delegateEvents(["click"]);
-const PLAYER_BUILD_VERSION = "1.0.28";
+const PLAYER_BUILD_VERSION = "1.0.29";
 var _tmpl$ = /* @__PURE__ */ template(`<label class=hlv-open-demo><span>Открыть DEM</span><input type=file accept=.dem,application/octet-stream>`), _tmpl$2 = /* @__PURE__ */ template(`<label class=hlv-spectator-picker><span>Наблюдать за</span><select>`), _tmpl$3 = /* @__PURE__ */ template(`<div class=hlv-admin-stats aria-label="Technical diagnostics"><div>Browser: </div><div>GPU: </div><div>Canvas: <!> · tab </div><div>Rendered FPS <!> avg · <!> 12s low · <!> min · RAF gaps &gt;33ms: </div><svg class=hlv-fps-graph viewBox="0 0 320 72"role=img aria-label="FPS history over the last 12 seconds"preserveAspectRatio=none><line class=hlv-fps-target x1=0 y1=16 x2=320 y2=16></line><polyline class=hlv-fps-line></polyline></svg><div>Latest frame <!> ms</div><div></div><div>Map: <!> · scale </div><div>World caches: </div><div>Light grid: </div><div>Asset load errors: `), _tmpl$4 = /* @__PURE__ */ template(`<span class=hlv-zoom-crosshair aria-hidden=true style=top:50%>`), _tmpl$5 = /* @__PURE__ */ template(`<button type=button aria-label="Увеличить миникарту / Expand minimap">`), _tmpl$6 = /* @__PURE__ */ template(`<div class=hlv-minimap><div class=hlv-minimap-toolbar><button type=button>MAP `), _tmpl$7 = /* @__PURE__ */ template(`<div class=hlv-hud-health><svg aria-label=HP viewBox="0 0 24 24"><path fill=currentColor d="M9 2h6v7h7v6h-7v7H9v-7H2V9h7z"></path></svg><span>`), _tmpl$8 = /* @__PURE__ */ template(`<div class=hlv-hud-armor><svg aria-label=Armor viewBox="0 0 24 24"><path fill=currentColor d="M12 1 3 5v6c0 6 4 10 9 12 5-2 9-6 9-12V5z"></path></svg><span>`), _tmpl$9 = /* @__PURE__ */ template(`<img alt>`), _tmpl$0 = /* @__PURE__ */ template(`<span>`), _tmpl$1 = /* @__PURE__ */ template(`<i>|`), _tmpl$10 = /* @__PURE__ */ template(`<span class=hlv-hud-secondary-ammo><img alt><span>`), _tmpl$11 = /* @__PURE__ */ template(`<div class=hlv-hud-ammo>`), _tmpl$12 = /* @__PURE__ */ template(`<div class=hlv-game-hud aria-label="Game HUD"><div class=hlv-chat aria-label=Chat></div><div class=hlv-vital-row>`), _tmpl$13 = /* @__PURE__ */ template(`<div class=hlv-killfeed aria-label="Kill feed">`), _tmpl$14 = /* @__PURE__ */ template(`<div class=hlv-match-state aria-label="Match state"><div class=hlv-match-timer>:</div><div class=hlv-match-score> : `), _tmpl$15 = /* @__PURE__ */ template(`<div class=hlv-app><div class=hlv-viewport><div class=hlv-title></div><div class=hlv-fps aria-label="Frames per second">FPS </div><button type=button class=hlv-screen>`), _tmpl$16 = /* @__PURE__ */ template(`<option>`), _tmpl$17 = /* @__PURE__ */ template(`<div class=hlv-context-menu><div class=hlv-context-title>About this player</div><div class=hlv-context-note>Fixes and improvements by Kv4sMan</div><div class=hlv-context-version>Player build v</div><button type=button>`), _tmpl$18 = /* @__PURE__ */ template(`<div class=hlv-crosshair aria-hidden=true style=top:50%>`), _tmpl$19 = /* @__PURE__ */ template(`<div class=hlv-chat-line>`), _tmpl$20 = /* @__PURE__ */ template(`<div class=hlv-killfeed-entry><span class=hlv-killfeed-killer></span><span class=hlv-killfeed-weapon></span><span class=hlv-killfeed-victim>`);
 function App(props) {
   let screen2 = null;
