@@ -259,8 +259,11 @@ function extname(path) {
 class ReplayMap {
   constructor(mapFilePath) {
     this.modelsByIndex = /* @__PURE__ */ new Map();
+    this.crossbowModelIndices = /* @__PURE__ */ new Set();
     this.scopedCrossbowShots = {};
     this.unscopedCrossbowShots = {};
+    this.weaponModelChanges = {};
+    this.fastZoomShots = {};
     this.name = basename(mapFilePath, ".bsp");
     this.chunks = [];
     this.resources = {
@@ -287,6 +290,9 @@ class ReplayMap {
         case 2: {
           this.resources.models.push(res);
           if (!this.modelsByIndex.has(res.index)) this.modelsByIndex.set(res.index, res);
+          if (/(?:^|\/)v_crossbow\.mdl$/i.test(String(res.name).replace(/\\/g, "/"))) {
+            this.crossbowModelIndices.add(res.index);
+          }
           break;
         }
         case 3: {
@@ -719,8 +725,13 @@ function decodeReplayClip(buffer) {
   replayMap.resources = map.resources;
   replayMap.scopedCrossbowShots = map.scopedCrossbowShots;
   replayMap.unscopedCrossbowShots = map.unscopedCrossbowShots;
+  replayMap.weaponModelChanges = map.weaponModelChanges || {};
+  replayMap.fastZoomShots = map.fastZoomShots || {};
   for (const model of map.resources.models) {
     if (!replayMap.modelsByIndex.has(model.index)) replayMap.modelsByIndex.set(model.index, model);
+    if (/(?:^|\/)v_crossbow\.mdl$/i.test(String(model.name).replace(/\\/g, "/"))) {
+      replayMap.crossbowModelIndices.add(model.index);
+    }
   }
   const chunk = new ReplayChunk(new ReplayState(state), clip.startTime);
   chunk.timeLength = clip.endTime - clip.startTime;
@@ -2836,6 +2847,68 @@ var SVC = /* @__PURE__ */ ((SVC2) => {
   SVC2[SVC2["SENDCVARVALUE2"] = 58] = "SENDCVARVALUE2";
   return SVC2;
 })(SVC || {});
+const SCOPED_SHOT_ZOOM_FLASH_SECONDS = 0.08;
+function resolveZoomFov(defaultFov, recordedFov) {
+  const fov = Number(recordedFov);
+  return Number.isFinite(fov) && fov > 0 && fov < 60 ? fov : defaultFov;
+}
+function crossbowScopeActive(scopedShots, unscopedShots, weaponModelChanges, crossbowModelIndices, time) {
+  const lastScoped = lastScopedCrossbowShot(scopedShots, time);
+  const lastUnscoped = lastScopedCrossbowShot(unscopedShots, time);
+  if (lastScoped <= lastUnscoped) return false;
+  for (const change of weaponModelChanges) {
+    if (change.time < lastScoped) continue;
+    if (change.time > time) break;
+    if (!crossbowModelIndices.has(change.modelIndex)) return false;
+  }
+  return true;
+}
+function lastScopedCrossbowShot(shots, time) {
+  let low = 0;
+  let high = shots.length;
+  while (low < high) {
+    const middle = low + high >>> 1;
+    if (shots[middle] <= time) low = middle + 1;
+    else high = middle;
+  }
+  return low > 0 ? shots[low - 1] : -Infinity;
+}
+function detectFastZoomShots(scopedShots, weaponModelChanges, crossbowModelIndices, maxSwitchDelay = 0.35) {
+  if (!scopedShots.length || !weaponModelChanges.length || !crossbowModelIndices.size) return [];
+  const fastZoomShots = [];
+  let modelCursor = 0;
+  for (const shotTime of scopedShots) {
+    while (modelCursor + 1 < weaponModelChanges.length && weaponModelChanges[modelCursor + 1].time < shotTime) modelCursor++;
+    let currentModel = weaponModelChanges[modelCursor];
+    if (!currentModel || currentModel.time > shotTime || !crossbowModelIndices.has(currentModel.modelIndex)) {
+      continue;
+    }
+    let switchedAway = false;
+    for (let index = modelCursor + 1; index < weaponModelChanges.length; index++) {
+      const change = weaponModelChanges[index];
+      if (change.time - shotTime > maxSwitchDelay) break;
+      if (change.modelIndex === currentModel.modelIndex) continue;
+      currentModel = change;
+      if (!switchedAway) {
+        if (!crossbowModelIndices.has(change.modelIndex)) switchedAway = true;
+      } else if (crossbowModelIndices.has(change.modelIndex)) {
+        fastZoomShots.push(shotTime);
+        break;
+      }
+    }
+  }
+  return fastZoomShots;
+}
+function lastFastZoomShot(shots, time) {
+  let low = 0;
+  let high = shots.length;
+  while (low < high) {
+    const middle = low + high >>> 1;
+    if (shots[middle] <= time) low = middle + 1;
+    else high = middle;
+  }
+  return low > 0 ? shots[low - 1] : -Infinity;
+}
 const checkType = (r) => {
   const magic = r.nstr(8);
   return magic === "HLDEMO";
@@ -3393,6 +3466,7 @@ class Replay {
     let currentChunk;
     let lastFrame;
     let lastFrameOffset;
+    const lastWeaponModelByPlayer = [];
     const state = new ReplayState();
     const deathEvents = [];
     const collectDeathEvents = (frame) => {
@@ -3458,6 +3532,7 @@ class Replay {
         const serverInfo = frame.data.find((msg) => msg.type === SVC.SERVERINFO);
         if (serverInfo) {
           currentMap = new ReplayMap(serverInfo.data.mapFileName);
+          lastWeaponModelByPlayer.length = 0;
           maps.push(currentMap);
         }
         const resourceList = frame.data.find((msg) => msg.type === SVC.RESOURCELIST);
@@ -3528,6 +3603,7 @@ class Replay {
         const serverInfo = frame.data.find((msg) => msg.type === SVC.SERVERINFO);
         if (serverInfo) {
           currentMap = new ReplayMap(serverInfo.data.mapFileName);
+          lastWeaponModelByPlayer.length = 0;
           maps.push(currentMap);
           const timeLength = lastFrame.time - currentChunk.startTime;
           currentChunk.timeLength = timeLength;
@@ -3546,6 +3622,19 @@ class Replay {
         }
         if (serverInfo) {
           continue;
+        }
+        if (currentMap && state.entityStateTime === frame.time) {
+          for (let player = 1; player <= 32; player++) {
+            const weaponModel = Number(state.entities[player]?.weaponmodel);
+            if (!Number.isInteger(weaponModel)) continue;
+            if (lastWeaponModelByPlayer[player] !== weaponModel) {
+              (currentMap.weaponModelChanges[player] ||= []).push({
+                time: frame.time,
+                modelIndex: weaponModel
+              });
+              lastWeaponModelByPlayer[player] = weaponModel;
+            }
+          }
         }
         for (let i = 0; i < frame.data.length; ++i) {
           const message = frame.data[i];
@@ -3611,6 +3700,14 @@ class Replay {
     for (const map of maps) {
       for (const shots of Object.values(map.scopedCrossbowShots)) shots.sort((a, b) => a - b);
       for (const shots of Object.values(map.unscopedCrossbowShots)) shots.sort((a, b) => a - b);
+      for (const [player, shots] of Object.entries(map.scopedCrossbowShots)) {
+        const modelChanges = map.weaponModelChanges[Number(player)] || [];
+        map.fastZoomShots[Number(player)] = detectFastZoomShots(
+          shots,
+          modelChanges,
+          map.crossbowModelIndices
+        );
+      }
     }
     return {
       length: recovered || !playback ? lastFrame.time : playback.time,
@@ -6771,21 +6868,6 @@ function networkBeam(entity, entities, time) {
     frame: Math.floor((entity.frame ?? 0) + time * (entity.framerate ?? 0))
   };
 }
-const SCOPED_SHOT_ZOOM_FLASH_SECONDS = 0.08;
-function resolveZoomFov(defaultFov, recordedFov) {
-  const fov = Number(recordedFov);
-  return Number.isFinite(fov) && fov > 0 && fov < 60 ? fov : defaultFov;
-}
-function lastScopedCrossbowShot(shots, time) {
-  let low = 0;
-  let high = shots.length;
-  while (low < high) {
-    const middle = low + high >>> 1;
-    if (shots[middle] <= time) low = middle + 1;
-    else high = middle;
-  }
-  return low > 0 ? shots[low - 1] : -Infinity;
-}
 const EVENT_SOUNDS = {
   "shotgun1.sc": ["weapons/sbarrel1.wav"],
   "shotgun2.sc": ["weapons/dbarrel1.wav"],
@@ -7221,11 +7303,21 @@ const updateGame = (game, state, dt) => {
   const observedArmor = usesV4Vitals ? vitals?.armor : (hltv && fresh(playerHud?.armorExpiresAt) ? playerHud?.armor : void 0) ?? vitals?.armor;
   const hudWeaponKnown = hltv && Number.isFinite(playerHud?.currentWeapon);
   const weaponId = hltv ? (hudWeaponKnown ? Number(playerHud?.currentWeapon) : 0) || weaponIdsByModel[observedWeaponName] || 0 : state.currentWeapon || client.m_iId || 0;
-  const scopedShotTime = isHltv ? lastScopedCrossbowShot(map?.scopedCrossbowShots[viewEntity] || [], game.player.currentTime) : -Infinity;
-  const scopedShotFlash = scopedShotTime > -Infinity && game.player.currentTime - scopedShotTime <= SCOPED_SHOT_ZOOM_FLASH_SECONDS;
+  const fastZoomShotTime = isHltv ? lastFastZoomShot(map?.fastZoomShots[viewEntity] || [], game.player.currentTime) : -Infinity;
+  const fastZoomShotFlash = fastZoomShotTime > -Infinity && game.player.currentTime - fastZoomShotTime <= SCOPED_SHOT_ZOOM_FLASH_SECONDS;
+  const explicitPlayerFov = Number(explicitHltvFov);
+  const explicitUnzoomed = isHltv && explicitHltvFov !== void 0 && explicitPlayerFov >= 60;
+  const inferredCrossbowScope = isHltv && weaponId === 6 && !explicitUnzoomed && crossbowScopeActive(
+    map?.scopedCrossbowShots[viewEntity] || [],
+    map?.unscopedCrossbowShots[viewEntity] || [],
+    map?.weaponModelChanges[viewEntity] || [],
+    map?.crossbowModelIndices || /* @__PURE__ */ new Set(),
+    game.player.currentTime
+  );
+  const explicitZoomFov = isHltv && weaponId === 6 && explicitPlayerFov > 0 && explicitPlayerFov < 60 ? explicitPlayerFov : void 0;
   const resolvedFov = resolveZoomFov(
     game.view.values.fov,
-    scopedShotFlash ? 20 : weaponId === 6 ? recordedFov : void 0
+    explicitZoomFov ?? (fastZoomShotFlash || inferredCrossbowScope ? 20 : weaponId === 6 ? recordedFov : void 0)
   );
   game.camera.setHorizontalFov(game.followsPlayer ? resolvedFov : game.view.values.fov);
   const reserveAmmoFields = {
@@ -9022,6 +9114,10 @@ class ReplayPlayer {
         this.pendingFrame = void 0;
         if (cached) r.seek(nextOffset);
         this.state.feedFrame(frame);
+        if (frame.type < 2) {
+          for (const message of frame.data || []) {
+          }
+        }
         if (this.clip) this.game.soundSystem.setReplayAudioTime(frame.time - this.clip.startTime);
         const audioTimelineTime = this.game.soundSystem.isOffline ? frame.time : endTime;
         this.playFrameAudio(frame, map, audioTimelineTime);
@@ -31538,7 +31634,7 @@ function MatchAnalysis(props) {
   })();
 }
 delegateEvents(["click"]);
-const PLAYER_BUILD_VERSION = "1.0.39";
+const PLAYER_BUILD_VERSION = "1.0.57";
 var _tmpl$ = /* @__PURE__ */ template(`<label class=hlv-open-demo><span>Открыть DEM</span><input type=file accept=.dem,application/octet-stream>`), _tmpl$2 = /* @__PURE__ */ template(`<label class=hlv-spectator-picker><span>Наблюдать за</span><select>`), _tmpl$3 = /* @__PURE__ */ template(`<div class=hlv-admin-stats aria-label="Technical diagnostics"><div>Browser: </div><div>GPU: </div><div>Canvas: <!> · tab </div><div>Rendered FPS <!> avg · <!> 12s low · <!> min · RAF gaps &gt;33ms: </div><svg class=hlv-fps-graph viewBox="0 0 320 72"role=img aria-label="FPS history over the last 12 seconds"preserveAspectRatio=none><line class=hlv-fps-target x1=0 y1=16 x2=320 y2=16></line><polyline class=hlv-fps-line></polyline></svg><div>Latest frame <!> ms</div><div></div><div>Map: <!> · scale </div><div>World caches: </div><div>Light grid: </div><div>Asset load errors: `), _tmpl$4 = /* @__PURE__ */ template(`<span class=hlv-zoom-crosshair aria-hidden=true style=top:50%>`), _tmpl$5 = /* @__PURE__ */ template(`<button type=button aria-label="Увеличить миникарту / Expand minimap">`), _tmpl$6 = /* @__PURE__ */ template(`<div class=hlv-minimap><div class=hlv-minimap-toolbar><button type=button>MAP `), _tmpl$7 = /* @__PURE__ */ template(`<div class=hlv-hud-health><svg aria-label=HP viewBox="0 0 24 24"><path fill=currentColor d="M9 2h6v7h7v6h-7v7H9v-7H2V9h7z"></path></svg><span>`), _tmpl$8 = /* @__PURE__ */ template(`<div class=hlv-hud-armor><svg aria-label=Armor viewBox="0 0 24 24"><path fill=currentColor d="M12 1 3 5v6c0 6 4 10 9 12 5-2 9-6 9-12V5z"></path></svg><span>`), _tmpl$9 = /* @__PURE__ */ template(`<img alt>`), _tmpl$0 = /* @__PURE__ */ template(`<span>`), _tmpl$1 = /* @__PURE__ */ template(`<i>|`), _tmpl$10 = /* @__PURE__ */ template(`<span class=hlv-hud-secondary-ammo><img alt><span>`), _tmpl$11 = /* @__PURE__ */ template(`<div class=hlv-hud-ammo>`), _tmpl$12 = /* @__PURE__ */ template(`<div class=hlv-game-hud aria-label="Game HUD"><div class=hlv-chat aria-label=Chat></div><div class=hlv-vital-row>`), _tmpl$13 = /* @__PURE__ */ template(`<div class=hlv-killfeed aria-label="Kill feed">`), _tmpl$14 = /* @__PURE__ */ template(`<div class=hlv-match-state aria-label="Match state"><div class=hlv-match-timer>:</div><div class=hlv-match-score> : `), _tmpl$15 = /* @__PURE__ */ template(`<div class=hlv-app><div class=hlv-viewport><div class=hlv-title></div><div class=hlv-fps aria-label="Frames per second">FPS </div><button type=button class=hlv-screen>`), _tmpl$16 = /* @__PURE__ */ template(`<option>`), _tmpl$17 = /* @__PURE__ */ template(`<div class=hlv-context-menu><div class=hlv-context-title>About this player</div><div class=hlv-context-note>Fixes and improvements by Kv4sMan</div><div class=hlv-context-version>Player build v</div><button type=button>`), _tmpl$18 = /* @__PURE__ */ template(`<div class=hlv-crosshair aria-hidden=true style=top:50%>`), _tmpl$19 = /* @__PURE__ */ template(`<div class=hlv-chat-line>`), _tmpl$20 = /* @__PURE__ */ template(`<div class=hlv-killfeed-entry><span class=hlv-killfeed-killer></span><span class=hlv-killfeed-weapon></span><span class=hlv-killfeed-victim>`);
 function App(props) {
   let screen2 = null;
@@ -31630,6 +31726,37 @@ function App(props) {
     const game = props.game;
     const root = props.root;
     const gl = game.context.gl;
+    let wakeLock;
+    let wakeLockRequest = 0;
+    const syncWakeLock = async () => {
+      const shouldHold = Boolean(navigator.wakeLock && !document.hidden && game.player.isPlaying && !game.player.isPaused);
+      if (!shouldHold) {
+        wakeLockRequest++;
+        const activeLock = wakeLock;
+        wakeLock = void 0;
+        if (activeLock && !activeLock.released) await activeLock.release().catch(() => void 0);
+        return;
+      }
+      if (wakeLock && !wakeLock.released) return;
+      const request = ++wakeLockRequest;
+      try {
+        const lock = await navigator.wakeLock.request("screen");
+        if (request !== wakeLockRequest || document.hidden || !game.player.isPlaying || game.player.isPaused) {
+          await lock.release().catch(() => void 0);
+          return;
+        }
+        wakeLock = lock;
+        lock.addEventListener("release", () => {
+          if (wakeLock === lock) wakeLock = void 0;
+        }, {
+          once: true
+        });
+      } catch {
+      }
+    };
+    const onWakeVisibilityChange = () => {
+      void syncWakeLock();
+    };
     const gpu = String(gl.getParameter(gl.RENDERER));
     setDiagnostics((previous) => ({
       ...previous,
@@ -31767,9 +31894,9 @@ function App(props) {
       const zoom = game.camera.horizontalFov < 60;
       setZoomed(zoom);
       const replay = game.player.replay;
-      const scopedShotTime = replay?.isHltv ? lastScopedCrossbowShot(replay.maps[game.player.currentMap]?.scopedCrossbowShots[game.player.observedPlayerIndex] || [], game.player.currentTime) : -Infinity;
-      const scopedShotFlash = scopedShotTime > -Infinity && game.player.currentTime - scopedShotTime <= SCOPED_SHOT_ZOOM_FLASH_SECONDS;
-      if (zoom) setZoomCrossbow(game.hud.weaponIcon.includes("crossbow") || scopedShotFlash);
+      const fastZoomShotTime = replay?.isHltv ? lastFastZoomShot(replay.maps[game.player.currentMap]?.fastZoomShots[game.player.observedPlayerIndex] || [], game.player.currentTime) : -Infinity;
+      const fastZoomShotFlash = fastZoomShotTime > -Infinity && game.player.currentTime - fastZoomShotTime <= SCOPED_SHOT_ZOOM_FLASH_SECONDS;
+      if (zoom) setZoomCrossbow(game.hud.weaponIcon.includes("crossbow") || fastZoomShotFlash);
     });
     const offModeChange = game.events.on("modechange", (mode) => setGameState({
       mode
@@ -31777,14 +31904,16 @@ function App(props) {
     const offCameraModeChange = game.player.events.on("cameramodechange", (cameraMode) => setGameState({
       cameraMode
     }));
-    const offReplayChange = game.events.on("postreplaychange", () => setGameState({
-      replayLength: game.player.displayDuration,
-      isHltv: Boolean(game.player.replay?.isHltv),
-      spectatorPlayers: game.player.getSpectatorPlayers(),
-      observedPlayer: game.player.observedPlayerIndex,
-      matchKills: [...game.matchAnalysis.kills],
-      highlights: [...game.matchAnalysis.highlights]
-    }));
+    const offReplayChange = game.events.on("postreplaychange", () => {
+      setGameState({
+        replayLength: game.player.displayDuration,
+        isHltv: Boolean(game.player.replay?.isHltv),
+        spectatorPlayers: game.player.getSpectatorPlayers(),
+        observedPlayer: game.player.observedPlayerIndex,
+        matchKills: [...game.matchAnalysis.kills],
+        highlights: [...game.matchAnalysis.highlights]
+      });
+    });
     const offTitleChange = game.events.on("titlechange", (title2) => setTitle(title2));
     const offPlay = props.game.player.events.on("play", () => setGameState({
       isPlaying: true,
@@ -31798,6 +31927,15 @@ function App(props) {
       isPlaying: false,
       isPaused: false
     }));
+    const offPlayWakeLock = props.game.player.events.on("play", () => {
+      void syncWakeLock();
+    });
+    const offPauseWakeLock = props.game.player.events.on("pause", () => {
+      void syncWakeLock();
+    });
+    const offStopWakeLock = props.game.player.events.on("stop", () => {
+      void syncWakeLock();
+    });
     const offSpectatorChange = props.game.player.events.on("spectatorchange", (observedPlayer) => {
       setGameState({
         observedPlayer
@@ -31868,6 +32006,7 @@ function App(props) {
     window.addEventListener("keydown", onKeyDown);
     document.addEventListener("pointerlockchange", onPointerLockChange, false);
     document.addEventListener("visibilitychange", syncActiveTimers);
+    document.addEventListener("visibilitychange", onWakeVisibilityChange);
     window.addEventListener("blur", syncActiveTimers);
     window.addEventListener("focus", syncActiveTimers);
     root.addEventListener("click", onRootClick);
@@ -31883,6 +32022,10 @@ function App(props) {
       stopFpsTimer();
       stopHudTimer();
       stopDiagnostics();
+      wakeLockRequest++;
+      const activeWakeLock = wakeLock;
+      wakeLock = void 0;
+      if (activeWakeLock && !activeWakeLock.released) void activeWakeLock.release().catch(() => void 0);
       offLoadStart?.();
       offLoad?.();
       offZoom();
@@ -31893,6 +32036,9 @@ function App(props) {
       offPlay?.();
       offPause?.();
       offStop?.();
+      offPlayWakeLock?.();
+      offPauseWakeLock?.();
+      offStopWakeLock?.();
       offSpectatorChange?.();
       offVolumeChange?.();
       offPlayTimer?.();
@@ -31905,6 +32051,7 @@ function App(props) {
       window.removeEventListener("keydown", onKeyDown);
       document.removeEventListener("pointerlockchange", onPointerLockChange, false);
       document.removeEventListener("visibilitychange", syncActiveTimers);
+      document.removeEventListener("visibilitychange", onWakeVisibilityChange);
       window.removeEventListener("blur", syncActiveTimers);
       window.removeEventListener("focus", syncActiveTimers);
       root.removeEventListener("pointerenter", onMouseEnter);
@@ -32172,9 +32319,9 @@ function App(props) {
           _el$81.$$click = toggleAdminDiagnostics;
           insert(_el$81, () => showAdminStats() ? "Hide diagnostics" : "Admin diagnostics");
           createRenderEffect((_p$) => {
-            var _v$12 = `${position2().x}px`, _v$13 = `${position2().y}px`;
-            _v$12 !== _p$.e && setStyleProperty(_el$76, "left", _p$.e = _v$12);
-            _v$13 !== _p$.t && setStyleProperty(_el$76, "top", _p$.t = _v$13);
+            var _v$13 = `${position2().x}px`, _v$14 = `${position2().y}px`;
+            _v$13 !== _p$.e && setStyleProperty(_el$76, "left", _p$.e = _v$13);
+            _v$14 !== _p$.t && setStyleProperty(_el$76, "top", _p$.t = _v$14);
             return _p$;
           }, {
             e: void 0,
@@ -32385,14 +32532,14 @@ function App(props) {
                   insert(_el$85, () => entry.killer);
                   insert(_el$87, () => entry.victim);
                   createRenderEffect((_p$) => {
-                    var _v$14 = entry.killerColor, _v$15 = !!entry.headshot, _v$16 = `${icon[2]}px`, _v$17 = `url("${props.game.hudSprites["sprites/320hud1.spr"] || ""}")`, _v$18 = `-${icon[0]}px -${icon[1]}px`, _v$19 = entry.weapon, _v$20 = entry.victimColor;
-                    _v$14 !== _p$.e && setStyleProperty(_el$85, "color", _p$.e = _v$14);
-                    _v$15 !== _p$.t && _el$86.classList.toggle("is-headshot", _p$.t = _v$15);
-                    _v$16 !== _p$.a && setStyleProperty(_el$86, "width", _p$.a = _v$16);
-                    _v$17 !== _p$.o && setStyleProperty(_el$86, "background-image", _p$.o = _v$17);
-                    _v$18 !== _p$.i && setStyleProperty(_el$86, "background-position", _p$.i = _v$18);
-                    _v$19 !== _p$.n && setAttribute(_el$86, "title", _p$.n = _v$19);
-                    _v$20 !== _p$.s && setStyleProperty(_el$87, "color", _p$.s = _v$20);
+                    var _v$15 = entry.killerColor, _v$16 = !!entry.headshot, _v$17 = `${icon[2]}px`, _v$18 = `url("${props.game.hudSprites["sprites/320hud1.spr"] || ""}")`, _v$19 = `-${icon[0]}px -${icon[1]}px`, _v$20 = entry.weapon, _v$21 = entry.victimColor;
+                    _v$15 !== _p$.e && setStyleProperty(_el$85, "color", _p$.e = _v$15);
+                    _v$16 !== _p$.t && _el$86.classList.toggle("is-headshot", _p$.t = _v$16);
+                    _v$17 !== _p$.a && setStyleProperty(_el$86, "width", _p$.a = _v$17);
+                    _v$18 !== _p$.o && setStyleProperty(_el$86, "background-image", _p$.o = _v$18);
+                    _v$19 !== _p$.i && setStyleProperty(_el$86, "background-position", _p$.i = _v$19);
+                    _v$20 !== _p$.n && setAttribute(_el$86, "title", _p$.n = _v$20);
+                    _v$21 !== _p$.s && setStyleProperty(_el$87, "color", _p$.s = _v$21);
                     return _p$;
                   }, {
                     e: void 0,
@@ -32475,19 +32622,21 @@ function App(props) {
         }
       }), null);
       createRenderEffect((_p$) => {
-        var _v$9 = !!isVisible(), _v$0 = !!(gameState.mode === PlayerMode.FREE), _v$1 = !!(gameState.mode === PlayerMode.REPLAY), _v$10 = !!isFullscreen(), _v$11 = !!showAdminStats();
+        var _v$9 = !!isVisible(), _v$0 = !!(gameState.mode === PlayerMode.FREE), _v$1 = !!(gameState.mode === PlayerMode.REPLAY), _v$10 = !!isFullscreen(), _v$11 = !!showAdminStats(), _v$12 = !!(!isFullscreen() || isVisible());
         _v$9 !== _p$.e && _el$.classList.toggle("visible", _p$.e = _v$9);
         _v$0 !== _p$.t && _el$.classList.toggle("mode-free", _p$.t = _v$0);
         _v$1 !== _p$.a && _el$.classList.toggle("mode-replay", _p$.a = _v$1);
         _v$10 !== _p$.o && _el$.classList.toggle("is-fullscreen", _p$.o = _v$10);
         _v$11 !== _p$.i && _el$.classList.toggle("admin-diagnostics", _p$.i = _v$11);
+        _v$12 !== _p$.n && _el$.classList.toggle("controls-visible", _p$.n = _v$12);
         return _p$;
       }, {
         e: void 0,
         t: void 0,
         a: void 0,
         o: void 0,
-        i: void 0
+        i: void 0,
+        n: void 0
       });
       return _el$;
     }
